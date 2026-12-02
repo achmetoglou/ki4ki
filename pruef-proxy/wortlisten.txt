@@ -1,0 +1,154 @@
+# ============================================================================
+#  WORTLISTEN DER ANLAGE
+#
+#  Diese Datei darf bearbeitet werden. Sie wirkt SOFORT - kein Neustart
+#  noetig. Nach dem Speichern gilt sie ab der naechsten Frage.
+#
+#  Zeilen mit # sind Anmerkungen und werden ueberlesen.
+#  Leere Zeilen ebenso.
+# ============================================================================
+
+
+# ----------------------------------------------------------------------------
+#  AUSLOESER
+#
+#  Woerter und Wendungen, die eine Frage zur BESTANDSFRAGE machen -
+#  also zu "was liegt bei uns im Regal?" statt "was steht drin?".
+#
+#  Nur wenn hier etwas passt, wird eine Liste ausgegeben. Sonst geht die
+#  Frage den normalen Weg durch die Suche.
+#
+#  Gross- und Kleinschreibung ist egal. Mehrere Leerzeichen auch.
+# ----------------------------------------------------------------------------
+[ausloeser]
+Bestand
+Bestandsliste
+Bestandsübersicht
+Bestandsaufnahme
+was haben wir alles an
+was haben wir an
+was habt ihr alles an
+was habt ihr an
+was habt ihr zum Thema
+was haben wir zum Thema
+Liste aller
+Liste der
+Übersicht über
+Übersicht aller
+Aufstellung aller
+welche gibt es
+wie viele gibt es
+wie viele habt ihr
+wie viele haben wir
+welche habt ihr
+welche haben wir
+was liegt vor
+was ist vorhanden
+was steht zur Verfügung
+
+
+# ----------------------------------------------------------------------------
+#  ARTEN VON ARBEITEN
+#
+#  Form:   KENNUNG = Einzahl | Mehrzahl
+#
+#  Die KENNUNG sind die Buchstaben vor der Nummer im Dateinamen:
+#  "DS-00-000" -> DS.  Damit weiss die Anlage, dass DS-00-000 eine
+#  Dissertation ist und BS-00-000 eine Bachelorarbeit.
+#
+#  FUER PARTNER: Hier stehen die Kennungen des eigenen Bestands. Ein anderes Haus
+#    hat andere - dann diese Zeilen ersetzen. Ohne Eintrag laeuft die
+#    Anlage weiter, sie kann dann nur nicht nach Art filtern.
+# ----------------------------------------------------------------------------
+[arten]
+DS = Dissertation | Dissertationen
+BS = Bachelorarbeit | Bachelorarbeiten
+M  = Masterarbeit | Masterarbeiten
+D  = Diplomarbeit | Diplomarbeiten
+S  = Studienarbeit | Studienarbeiten
+PA = Projektarbeit | Projektarbeiten
+
+
+# ----------------------------------------------------------------------------
+#  WEITERE WOERTER FUER DIESELBE ART
+#
+#  Form:   Wort = KENNUNG
+#
+#  Wer "Doktorarbeit" sagt, meint eine Dissertation. Hier stehen die
+#  Ausdruecke, die dasselbe bezeichnen.
+# ----------------------------------------------------------------------------
+[gleichbedeutend]
+Doktorarbeit = DS
+Doktorarbeiten = DS
+Promotion = DS
+Promotionen = DS
+Diss = DS
+Bachelorthesis = BS
+Masterthesis = M
+
+# ----------------------------------------------------------------------------
+#  GESCHAEFTSUNTERLAGEN - Arten OHNE Kennung im Dateinamen
+#
+#  Form:   Wort = -
+#
+#  Der Strich heisst: "Das ist eine Dokumentart, aber sie steht NICHT in den
+#  Buchstaben vor der Nummer."
+#
+#  WARUM NICHT ALS KENNUNG: Eine Rechnung heisst "Rechnung_470099" oder
+#     "RE-2026-0041", nicht "DS-24-005". Traegt man sie oben unter [arten]
+#     ein, filtert die Anlage ueber die Buchstaben vor der Nummer, findet
+#     null Treffer und antwortet "wir haben keine Rechnungen" - obwohl
+#     hunderte im Regal liegen. Mit dem Strich filtert sie stattdessen ueber
+#     die KATEGORIE aus der Aufnahme, und die trifft.
+#
+#  ZWEI ARTEN MIT DENSELBEN BUCHSTABEN: "PA" ist hier eine Projektarbeit,
+#     im Geschaeftsverkehr eine Preisanfrage; "M" eine Masterarbeit und eine
+#     Mahnung; "D" eine Diplomarbeit und ein Datum. Auseinander gehalten
+#     werden sie an der Jahreszahl: der Hochschulbestand schreibt sie
+#     ZWEIstellig (DS-24-005), die Geschaeftsnummern vierstellig
+#     (PA-2026-001). Wer hier Kennungen ergaenzt, muss das im Kopf haben.
+#
+#  Ohne Eintrag laeuft die Anlage weiter; sie erkennt die Frage dann nur
+#    nicht als Frage nach einer Dokumentart.
+# ----------------------------------------------------------------------------
+Rechnung = -
+Rechnungen = -
+Gutschrift = -
+Gutschriften = -
+Mahnung = -
+Mahnungen = -
+Zahlungserinnerung = -
+Zahlungserinnerungen = -
+Angebot = -
+Angebote = -
+Kostenvoranschlag = -
+Preisanfrage = -
+Preisanfragen = -
+Angebotsanfrage = -
+Angebotsanfragen = -
+Bestellung = -
+Bestellungen = -
+Auftragsbestätigung = -
+Auftragsbestätigungen = -
+Lieferschein = -
+Lieferscheine = -
+Anschreiben = -
+Begleitschreiben = -
+Laufzettel = -
+Reisekostenabrechnung = -
+Reisekostenabrechnungen = -
+Reisekosten = -
+Spesenabrechnung = -
+Spesenabrechnungen = -
+Vertrag = -
+Verträge = -
+Vereinbarung = -
+Vereinbarungen = -
+Geheimhaltungsvereinbarung = -
+Geheimhaltungsvereinbarungen = -
+Verschwiegenheitserklärung = -
+Verschwiegenheitserklärungen = -
+Beleg = -
+Belege = -
+Geschäftsunterlage = -
+Geschäftsunterlagen = -

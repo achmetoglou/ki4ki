@@ -1,0 +1,1057 @@
+{
+  "updatedAt": "2026-08-05T10:51:36.747Z",
+  "createdAt": "2026-07-25T00:08:59.490Z",
+  "id": "1DKWgDbdCiwa25E1",
+  "name": "KI4KI Masse-Ingest",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n(() => {\n  const text = ($json.parsed_text || '').slice(0, 4000);\n\n  return {\n    model: 'gemma4:e2b',\n    keep_alive: '24h',\n    stream: false,\n    options: {\n      temperature: 0\n    },\n    format: {\n      type: 'object',\n      properties: {\n        document_type: { type: 'string' },\n        language: { type: 'string' },\n        domain: { type: 'string' },\n        subdomain: { type: 'string' },\n        methods: {\n          type: 'array',\n          items: { type: 'string' }\n        },\n        keywords: {\n          type: 'array',\n          items: { type: 'string' }\n        },\n        tags: {\n          type: 'array',\n          items: { type: 'string' }\n        },\n        summary: { type: 'string' }\n      },\n      required: [\n        'document_type',\n        'language',\n        'domain',\n        'subdomain',\n        'methods',\n        'keywords',\n        'tags',\n        'summary'\n      ]\n    },\n    messages: [\n      {\n        role: 'system',\n        content: 'You are a document tagging assistant for heterogeneous production engineering documents. Return JSON only. Create document-dependent metadata and concise technical tags. RULES: (1) keywords, tags, methods and summary MUST be written in the language of the document (German document -> German terms; never translate German documents into English). (2) document_type is English and one of: Dissertation, Master thesis, Bachelor thesis, Project work, Research report, Standard/Guideline, Regulation/Law, Exam catalogue, Training material, Textbook, Manual/Guide, Datasheet, Presentation, Test report/Protocol, Article, Invoice, Reminder/Dunning notice, Quotation/Offer, Request for quotation, Purchase order, Order confirmation, Delivery note, Cover letter, Expense report, Routing slip, Contract/Agreement, Non-disclosure agreement, Other. (2a) The collection is MIXED: next to academic and technical documents it holds the business paperwork of a contract laboratory (invoices, offers, orders, letters, routing slips, expense reports). Pick the type the document ACTUALLY is. (2b) If nothing on the list clearly fits, answer \"Other\". An honest \"Other\" is correct; a type that only roughly fits is wrong and cannot be corrected later. Never force a document into a neighbouring type. (2c) A business document is NOT a Datasheet, Test report/Protocol, Article or Standard/Guideline just because it carries numbers, prices, a table, a reference number or a letterhead. (3) language is the ISO name in English (German, English). (4) summary: 2-3 sentences, what the document is for and what it covers.'\n      },\n      {\n        role: 'user',\n        content:\n          'Analyze the following document and return structured metadata.\\n\\n' +\n          'Filename: ' + ($json.filename || '') + '\\n' +\n          'Mime-Type: ' + ($json.mime_type || '') + '\\n\\n' +\n          'Return these fields:\\n' +\n          '- document_type\\n' +\n          '- language\\n' +\n          '- domain\\n' +\n          '- subdomain\\n' +\n          '- methods\\n' +\n          '- keywords\\n' +\n          '- tags\\n' +\n          '- summary\\n\\n' +\n          'Document text:\\n' +\n          text\n      }\n    ]\n  };\n})()\n}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 1800000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        96,
+        672
+      ],
+      "id": "cf3eefc9-7c38-4b76-b996-4adff5cb6cd5",
+      "name": "HTTP Request1",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const _roh = $('Dateien in JSON umwandeln').all();\nconst _quellen = $('Dateien klassifizieren').all();\nconst karte = ($('Bereichskarte bauen').first().json.karte) || {};\n\n// Hoerbar ist die Zeile nur mit CODE_ENABLE_STDOUT=true in der\n//   Compose. Ohne den Schalter landet sie in der Browser-Konsole.\n// --- STILLE MELDEN ---\nconst _stille_melden = (roh, quellen, melden) => {\n  if (quellen.length && roh.length !== quellen.length) {\n    melden('[LEERLAUF] Unterkette lieferte ' + roh.length +\n           ' Ergebnis(se) fuer ' + quellen.length + ' Datei(en) - dieser ' +\n           'Durchgang legt nichts ab, der Eingang bleibt voll, und er ' +\n           'meldet trotzdem Erfolg.');\n    return true;\n  }\n  return false;\n};\n// --- ENDE STILLE MELDEN ---\n_stille_melden(_roh, _quellen, (m) => console.error(m));\n\nconst _nameVon = (q) => ((q.binary && q.binary.data && q.binary.data.fileName) || (q.json && q.json.fileName) || '');\nconst _ausgabe = _roh.map((rohItem, index) => {\n  const _rohName = (rohItem && rohItem.json && (rohItem.json.docling_filename || rohItem.json.dateiname)) || '';\n  const sourceItem = (_rohName && _quellen.find(q => _nameVon(q) === _rohName)) || _quellen[index] || {};\n  const fileBinary = (sourceItem.binary && sourceItem.binary.data) || {};\n\n  const fileName = fileBinary.fileName\n    || (sourceItem.json && sourceItem.json.fileName)\n    || `document_${index + 1}.pdf`;\n  const directory = fileBinary.directory || '/files/dokumente';\n  const mimeType = fileBinary.mimeType || 'application/pdf';\n  // NICHT vom Eingang lesen. Zwischen \"Dateien in JSON umwandeln\" und\n  //   hier steht \"Grafikkarte freigeben\" - ein HTTP-Baustein, dessen\n  //   Antwort {\"status\":\"ok\"} den Datensatz ERSETZT. Frueher gingen so\n  //   viel Rechenzeit verloren; das Dokument\n  //   landete mit \"rohtext fehlt oder ist leer\" in aussortiert.\n  const parsedText = (rohItem && rohItem.json && rohItem.json.data) || '';\n  // Seitenquelle mit Platzhalter: die echte Zeichenzahl steht daneben.\n  const _seitenZeichen = Number((rohItem && rohItem.json && rohItem.json.seitenquelle_zeichen) || 0);\n\n  // Der Arbeitsbereich steckt im Pfad, nicht in einer Einstellung:\n  //   /files/dokumente/<bereich>/input  ->  <bereich>\n  // Damit landet ein Dokument dort, wo es hingelegt wurde - und nicht in\n  // einem fest eingestellten Bereich, wie frueher\n  const teile = String(directory).split('/').filter(Boolean);\n  let zustand = teile[teile.length - 1] || '';\n  let bereich = teile[teile.length - 2] || '';\n  let kategorie_vorgabe = '';\n  let themen_vorgabe = '';\n  const iInput = teile.lastIndexOf('input');\n  if (iInput >= 1 && iInput < teile.length - 1) {\n    // Datei liegt in einem Unterordner (beliebig tief) von input/\n    bereich = teile[iInput - 1] || '';\n    zustand = 'input';\n    kategorie_vorgabe = teile[iInput + 1] || '';\n    themen_vorgabe = teile.slice(iInput + 2).join(' / ');\n  }\n  const wurzel = `/files/dokumente/${bereich}`;\n  const _seg = String(directory).split('/').filter(Boolean);\n  const _iIn = _seg.lastIndexOf('input');\n  const unter = (_iIn >= 0 ? _seg.slice(_iIn + 1) : []).concat([fileName]).join('/');\n\n  return {\n    json: {\n      filename: fileName,\n      source_path: `${directory}/${fileName}`,\n      directory: directory,\n      bereich: bereich,\n      zustand: zustand,\n      // Kein Rueckfall auf den Bereichsnamen: Der Ordner in\n      // AnythingLLM heisst unter Umstaenden anders benannt. Wer hier\n      // raet, legt den Bestand eines Bereichs in zwei Ordner ab.\n      ablage: karte[bereich],\n      unterpfad: unter,\n      schluessel: null,\n      abdruck: null,\n      // Die Office-Regel, gerechnet vom mkmd-Dienst (belegquelle.py):\n      //   nur_beleg=true heisst, dass neben dieser PDF das gleichnamige\n      //   Word-/PowerPoint-Original liegt. Dann ist SIE kein Dokument,\n      //   sondern nur dessen Seitenquelle - sie traegt den Schluessel des\n      //   Originals, und hochgeladen wird sie nicht.\n      nur_beleg: false,\n      traeger: '',\n      hochladen: true,\n      archiv_path: `${wurzel}/archiv/${unter}`,\n      aussortiert_path: `${wurzel}/aussortiert/${unter}`,\n      aussortiert_log: `${wurzel}/aussortiert/aussortiert.log`,\n      parkplatz_path: `${wurzel}/parkplatz/${unter}`,\n      parkplatz_log: `${wurzel}/parkplatz/parkplatz.log`,\n      vormerk_path: `${wurzel}/bilder-nachholen.txt`,\n      mime_type: mimeType,\n      kategorie_vorgabe: kategorie_vorgabe,\n      themen_vorgabe: themen_vorgabe,\n      roh_index: index,\n      // Pfad-Hash aus \"Nur ein Bereich je Durchgang\" - fuers parkplatz.log.\n      kennung: String((sourceItem.json && sourceItem.json.kennung) || ''),\n      // Marke aus Ablaufplan 2 (\"Textbudget\"): Das Textbudget des Durchgangs\n      // war erreicht, der Text kam gar nicht erst hierher.\n      zurueckgestellt: !!(rohItem && rohItem.json && rohItem.json.zurueckgestellt === true),\n      seitenquelle_ohne_text: !!(rohItem && rohItem.json && rohItem.json.seitenquelle_ohne_text === true),\n      text_length: parsedText.length || _seitenZeichen,\n      // Byte des Textes - fuer das Textbudget je Durchgang (unten).\n      text_groesse: (typeof Buffer !== 'undefined')\n        ? Buffer.byteLength(parsedText, 'utf8') : parsedText.length,\n      // Marke aus Ablaufplan 2 (\"Return\", TEXTSCHRANKE): Text zu gross,\n      // schon dort verworfen. \"Ablage entscheiden\" parkt die Datei.\n      zu_gross: !!(rohItem && rohItem.json && rohItem.json.zu_gross === true),\n      text_byte: Number((rohItem && rohItem.json && rohItem.json.text_byte) || 0),\n      grenze_mb: Number((rohItem && rohItem.json && rohItem.json.grenze_mb) || 0),\n      // Grund, falls die Textextraktion scheiterte (Docling-Status), und ob\n      // der Zweitversuch ohne Bildbeschreibung lief (-> Vormerkliste).\n      fehler: (rohItem && rohItem.json && (rohItem.json.fehler || (rohItem.json.error && (rohItem.json.error.message || rohItem.json.error)))) || '',\n      ohne_bilder: !!(rohItem && rohItem.json && rohItem.json.ohne_bilder),\n      processed_at: new Date().toISOString()\n    }\n  };\n});\n\n// Die Schluessel in EINEM Aufruf vom mkmd-Dienst holen.\n//\n// Der Schluessel wird hier NICHT gerechnet. Er entsteht aus SHA-256, einem\n//   Basiswechsel, einer NFKD-Bereinigung und einer Byte-Kuerzung; eine zweite\n//   Fassung davon in JavaScript waere genau der Fehler, fuer den der\n//   mkmd-Dienst gebaut wurde - im Ablaufplan lag frueher eine eigene\n//   Nachbildung der Markdown-Erzeugung, sogar in zwei Fassungen, und keine\n//   kannte die Seitennummerierung. Eine Rechnung, zwei Leser: Der Proxy ruft\n//   schluessel.py direkt auf, n8n ueber diesen Weg.\nconst _dateien = _ausgabe.map(e => ({ bereich: e.json.bereich,\n                                      unterpfad: e.json.unterpfad }));\nif (_dateien.length) {\n  const _antwort = await this.helpers.httpRequest({\n    method: 'POST',\n    url: 'http://mkmd-dienst:5055/schluessel',\n    body: { dateien: _dateien },\n    json: true,\n    timeout: 30000,\n  });\n  if ((_antwort.fehler || []).length) {\n    // Ein Dokument ohne Schluessel darf NICHT hochgeladen werden - es\n    //   entstuende ein Bestandseintrag, den die Auswertung nie wiederfindet.\n    //   Lieber den Durchgang abbrechen, wie bei \"Bestand nicht abfragbar\".\n    throw new Error('Schluessel nicht berechenbar fuer ' +\n                    _antwort.fehler.length + ' Datei(en): ' +\n                    (_antwort.fehler[0] || {}).grund);\n  }\n  const _karte = {};\n  for (const e of (_antwort.schluessel || [])) {\n    _karte[e.bereich + '\\u0000' + e.unterpfad] = e;\n  }\n  for (const e of _ausgabe) {\n    const t = _karte[e.json.bereich + '\\u0000' + e.json.unterpfad];\n    if (!t) {\n      throw new Error('Kein Schluessel fuer eine Datei - Durchgang abgebrochen.');\n    }\n    e.json.schluessel = t.schluessel;\n    e.json.abdruck = t.abdruck;\n    e.json.nur_beleg = t.nur_beleg === true;\n    e.json.traeger = t.traeger || '';\n  }\n}\n\n// Diese drei Listen stehen NUR HIER. \"Ablage entscheiden\" liest die\n//   Marken (endung, korrespondenz, nicht_vorgesehen, leer) aus diesem\n//   Baustein - zwei Fassungen derselben Liste laufen sonst auseinander.\n//\n//    MINDESTZEICHEN ist bewusst niedrig: Es geht um \"gar nichts extrahiert\",\n//    nicht um eine Qualitaetsbewertung. Ein Deckblatt mit zwei Zeilen ist ein\n//    gueltiges Dokument.\nconst MINDESTZEICHEN = 20;\n\nlet _listen = {};\ntry {\n  _listen = (($('Nur ein Bereich je Durchgang').first() || {}).json) || {};\n} catch (e) {\n  console.error('[Aufnahme] ⛔ \"Nur ein Bereich je Durchgang\" ist nicht '\n                + 'abfragbar (' + e.message + ') - umbenannt oder in diesem '\n                + 'Durchgang nicht gelaufen.');\n}\nconst VORGESEHEN = _listen.vorgesehen;\nconst KORRESPONDENZ = _listen.korrespondenz_formate;\nconst _listen_fehlen = !Array.isArray(VORGESEHEN) || !VORGESEHEN.length\n                       || !Array.isArray(KORRESPONDENZ);\nif (_listen_fehlen) {\n  console.error('[Aufnahme] ⛔ Die Positivliste kam nicht aus \"Nur ein ' +\n                'Bereich je Durchgang\" an. Dieser Durchgang laedt NICHTS ' +\n                'hoch: ' + _ausgabe.length + ' Datei(en) bleiben liegen und ' +\n                'kommen mit demselben Schluessel zurueck, sobald die Listen ' +\n                'wieder ankommen.');\n}\n\nfor (const e of _ausgabe) {\n  // Die Endung aus dem Dateinamen - derselbe Name, den auch der\n  // Schluessel-Dienst gesehen hat.\n  const _t = String(e.json.filename || '').split('.');\n  const endung = _t.length > 1 ? _t.pop().toLowerCase() : '';\n  e.json.endung = endung;\n  e.json.leer = Number(e.json.text_length || 0) < MINDESTZEICHEN;\n  e.json.mindestzeichen = MINDESTZEICHEN;\n  if (_listen_fehlen) {\n    e.json.korrespondenz = false;\n    e.json.nicht_vorgesehen = true;      // fail-closed, in den Daten\n    // Der WAHRE Grund fuer \"Ablage entscheiden\". Ohne ihn stuende im\n    // aussortiert.log \"Format nicht vorgesehen (.pdf)\" - und wer das\n    // liest, sucht den Fehler in der Datei statt in der Kette.\n    e.json.listen_fehlen = true;\n    e.json.vorgesehen_liste = '';\n    e.json.hochladen = false;\n    continue;\n  }\n  e.json.korrespondenz = KORRESPONDENZ.indexOf(endung) !== -1;\n  e.json.nicht_vorgesehen = !e.json.korrespondenz\n    && VORGESEHEN.indexOf(endung) === -1;\n  e.json.vorgesehen_liste = VORGESEHEN.join(', ');\n  // Hochgeladen wird nur, was ein eigenes, lesbares Dokument ist.\n  //   \"Ablage entscheiden\" entscheidet daraufhin ueber den Ablageort - es\n  //   bekommt jedes Element, auch die hier ausgeschlossenen.\n  e.json.hochladen = !e.json.nur_beleg\n    && !e.json.korrespondenz && !e.json.nicht_vorgesehen && !e.json.leer\n    && !e.json.zu_gross && !e.json.zurueckgestellt;\n}\n\nfor (const e of _ausgabe) {\n  const arch = String(e.json.archiv_path || '');\n  const up = String(e.json.unterpfad || '');\n  const basis = (up && arch.endsWith('/' + up)) ? arch.slice(0, arch.length - up.length) : '';\n  const tr = String(e.json.traeger || '');\n  e.json.traeger_archiv = (e.json.nur_beleg && tr && basis) ? basis + tr : '';\n  e.json.traeger_eingang = (e.json.nur_beleg && tr && basis)\n    ? basis.replace(/\\/archiv\\/$/, '/input/') + tr : '';\n  e.json.traeger_aussortiert = (e.json.nur_beleg && tr && basis)\n    ? basis.replace(/\\/archiv\\/$/, '/aussortiert/') + tr : '';\n}\n\n{\n  const _wartend = new Set(_ausgabe.filter(e => e.json.zurueckgestellt === true)\n    .map(e => String(e.json.unterpfad || '')));\n  let _zurueck = 0;\n  for (const e of _ausgabe) {\n    if (e.json.seitenquelle_ohne_text === true && e.json.nur_beleg !== true) {\n      e.json.zurueckgestellt = true;\n      e.json.hochladen = false;\n      _wartend.add(String(e.json.unterpfad || ''));\n    }\n  }\n  for (const e of _ausgabe) {\n    if (e.json.zurueckgestellt === true) { _zurueck++; continue; }\n    if (e.json.nur_beleg === true && _wartend.has(String(e.json.traeger || ''))) {\n      e.json.hochladen = false;\n      e.json.zurueckgestellt = true;\n      _zurueck++;\n    }\n  }\n  if (_zurueck) {\n    console.log(`[Groesse] ${_zurueck} Datei(en) zurueckgestellt - das Textbudget ` +\n                `des Durchgangs ist erreicht. Sie bleiben in input/ fuer den ` +\n                `naechsten Durchgang.`);\n  }\n}\n\n// --- FEHLERART ---\n//   - speicher      Grafik- oder Arbeitsspeicher voll (\"CUDA out of memory\")\n//   - ergebnis-weg  Docling hat das Ergebnis verloren (\"Task result not\n//                   found\" - der Auftrag starb, meist mit dem Speicher)\n//   - dienst        HTTP 5xx oder 429, auch in der Wortfassung von n8n\n//                   (\"Service unavailable\", \"Bad gateway\", \"Gateway timed out\")\n//   - zeit          Zeitueberschreitung der Verbindung (n8n: \"The connection\n//                   timed out\", axios: \"timeout of ... ms exceeded\", ETIMEDOUT),\n//                   Doclings eigenes Zeitlimit je Dokument (\"Conversion timed\n//                   out\", document_timeout - unter Last der Grafikkarte) und das\n//                   Zeitlimit des Office-Dienstes (\"Zeitlimit (900 s)\")\n//   - verbindung    Dienst nicht erreichbar (ECONNREFUSED, ECONNRESET,\n//                   ENOTFOUND waehrend ein Container neu startet, \"socket hang\n//                   up\", EHOSTDOWN, ENETUNREACH)\n//   - Passwort/verschluesselt und \"nicht unterstuetzt\" schlagen JEDES\n//     voruebergehende Merkmal: Scheitert der Zweitversuch am Speicher, bleibt\n//     die Datei trotzdem geschuetzt.\n//   - \"Task execution timed out\" (Task-Runner von n8n): Das ist die Groesse der\n//     Daten, kein Dienst - deshalb wird kein allgemeines \"timed out\" gesucht.\nconst _fehlerArt = (fehler, name) => {\n  const roh = (fehler && typeof fehler === 'object')\n    ? String(fehler.message || fehler.description || JSON.stringify(fehler))\n    : String(fehler == null ? '' : fehler);\n  if (!roh.trim()) return { voruebergehend: false, merkmal: '' };\n  const ENDUNG = '(?:pdf|docx?|docm|dotx?|pptx?|pptm|potx?|xlsx?|xlsm|xlsb|odt|odp|ods|rtf|txt|csv|msg|eml|md|html?|xml|json|key|pages|numbers|jpe?g|png|tiff?|gif|bmp|zip)';\n  let t = roh;\n  if (typeof name === 'string' && name.trim()) t = t.split(name).join(' ');\n  t = t.replace(/\"dateiname\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"/g, ' ')\n    .replace(new RegExp('\\\\([^()]*\\\\.' + ENDUNG + '\\\\)', 'gi'), ' ')\n    .replace(/(?:^|\\s)[A-Za-z]?:?[\\/\\\\][^\\s\"'()]*/g, ' ')\n    .replace(new RegExp('[^\\\\s\"\\'()]+\\\\.' + ENDUNG + '\\\\b', 'gi'), ' ');\n  if (/passwor|encrypt|verschluessel|(?<!CUDA error: operation )not supported|unsupported|nicht unterstuetzt/i.test(t)) {\n    return { voruebergehend: false, merkmal: '' };\n  }\n  const MERKMALE = [\n    ['speicher', /out of memory|OutOfMemoryError|CUBLAS_STATUS_ALLOC_FAILED/i],\n    ['ergebnis-weg', /task result not found/i],\n    ['grafikkarte', /CUDA error: operation not supported/i],\n    ['dienst', /HTTP-Fehler:\\s*(5\\d\\d|429)\\b|status code (5\\d\\d|429)\\b|service unavailable|bad gateway|gateway\\s*time(d|-)?\\s*out|internal server error|service was not able to process|failed to process your request|service is overloaded|too many requests/i],\n    ['zeit', /ETIMEDOUT|ESOCKETTIMEDOUT|ECONNABORTED|ReadTimeout/],\n    ['zeit', /timeout of \\d+ ?ms exceeded|connection timed out|read timed out|conversion timed out|document_timeout|Zeitlimit \\(\\d+ s\\) ueberschritten/i],\n    ['verbindung', /ECONNREFUSED|ECONNRESET|EPIPE|EHOSTUNREACH|EHOSTDOWN|ENETUNREACH|ENOTFOUND|EAI_AGAIN/],\n    ['verbindung', /socket hang up|refused the connection|connection refused|connection reset|closed unexpectedly/i],\n  ];\n  for (const [merkmal, muster] of MERKMALE) {\n    if (muster.test(t)) return { voruebergehend: true, merkmal: merkmal };\n  }\n  return { voruebergehend: false, merkmal: '' };\n};\n// --- ENDE FEHLERART ---\n\nfor (const e of _ausgabe) {\n  if (!e.json.fehler) continue;\n  const _art = _fehlerArt(e.json.fehler, e.json.filename);\n  e.json.fehler_merkmal = _art.merkmal;\n  e.json.voruebergehend = _art.voruebergehend === true && e.json.leer === true\n    && e.json.nur_beleg !== true && !e.json.korrespondenz && !e.json.nicht_vorgesehen\n    && !e.json.listen_fehlen && !e.json.zu_gross && !e.json.zurueckgestellt\n    && /^[a-z0-9]+$/.test(String(e.json.kennung || ''));\n  if (e.json.voruebergehend) e.json.hochladen = false;\n}\nreturn _ausgabe;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -352,
+        576
+      ],
+      "id": "31dc7a8c-957d-489f-9414-4205b7d2dae2",
+      "name": "Code",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "json_text",
+        "options": {
+          "fileName": "={{ $json.output_filename ? $json.output_filename : ('ohne-schluessel-' + $execution.id + '-' + $itemIndex + '.json') }}"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        128,
+        -16
+      ],
+      "id": "4846a616-a7d8-4d4e-8445-2389e101471a",
+      "name": "Convert to File",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ '/files/json/' + (($binary.data && $binary.data.fileName) ? $binary.data.fileName : ('ohne-schluessel-' + $execution.id + '-' + $itemIndex + '.json')) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        352,
+        -16
+      ],
+      "id": "93789789-d5dd-4964-9788-35c9effd1f65",
+      "name": "Read/Write Files from Disk1",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://anythingllm:3001/api/v1/document/upload/{{$('Code').first().json.ablage}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.KI4KI_API_KEY}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        544,
+        320
+      ],
+      "id": "0f3cdb15-6ac5-43c3-8a59-fc2435259662",
+      "name": "Upload Markdown an AnythingLLM",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1248,
+        576
+      ],
+      "id": "b526e68a-838f-42cc-9b30-57010396ce41",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $json.muster }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        -240,
+        928
+      ],
+      "id": "919b7681-24a3-4015-bfa8-1cd1a469914d",
+      "name": "Daten vom Server laden",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "command": "# Die Namensliste des Eingangs - OHNE Inhalte.\n#\n#   N8N_DEFAULT_BINARY_DATA_MODE=filesystem schreibt n8n alles Gelesene je\n#   Ausfuehrung auf die Platte. Gemessen auf dem Server: 5.837 Dateien\n#   (18 GB) im Eingang, 116,8 GB in 8.355 Ausfuehrungsordnern,\n#   /dev/sda3 zu 100 % voll, dann \"ENOSPC: no space left on device,\n#   mkdir .../executions/59564\" - und weil der Baustein auf\n#   continueRegularOutput steht, wurde daraus ein leeres Ergebnis und die\n#   Kette meldete stundenlang \"0 zu verarbeiten\" bei vollem Eingang.\n#\n# DIESELBE SICHT WIE ALLE ANDEREN. Der alte Platzhalter\n#   /files/dokumente/*/input/** lief ueber fast-glob mit dot:false -\n#   versteckte Dateien waren unsichtbar. Claim-Garantie, Leerlauf-Wache und\n#   ANZ-Zaehler in \"Sperre setzen\" schliessen sie ebenfalls aus. Deshalb\n#   -not -path '*/.*' und nicht nur -not -name '.*': ein Punkt-ORDNER soll\n#   genauso unsichtbar bleiben, wie fast-glob ihn behandelt hat. Weitete\n#   sich die Sicht hier, liefen die 151 versteckten Dateien des Bestands\n#   auf einmal in die Wegraeum-Maschinerie.\n#\n# -print0 und nicht -print: Ein Zeilenumbruch im Dateinamen wuerde eine\n#   Zeile sonst in zwei zerlegen, und \"Dateiliste aufbereiten\" baute daraus\n#   zwei Pfade, die es beide nicht gibt. Der Leser dort kommt mit beiden\n#   Trennern zurecht.\n#\n# 2>/dev/null: Ein Bereich ohne input/ ist kein Fehler (find meldet sonst\n#   \"No such file\"). || true, damit ein leerer Eingang nicht als\n#   fehlgeschlagener Befehl gilt - leer ist ein NORMALER Zustand, und\n#   \"Sperre setzen\" hat dafuer seine eigene Wache.\nfind /files/dokumente/*/input -type f -not -path '*/.*' -print0 2>/dev/null || true\n\nprintf 'KI4KI-GROESSEN\\n'\nfind /files/dokumente/*/input -type f -not -path '*/.*' -exec stat -c '%s %n' {} + 2>/dev/null || true\n\nprintf 'KI4KI-VERMERK\\n'\ncat /files/json/.lauf.paket /files/json/.lauf.verdacht 2>/dev/null || true\n\nprintf 'KI4KI-STOERUNG\\n'\ncat /files/json/.lauf.stoerung 2>/dev/null || true\n"
+      },
+      "id": "7a1c0d44-3e1b-4a7e-9f21-0c3a5b8d1e01",
+      "name": "Dateiliste einlesen",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        -1024,
+        576
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "notes": "find - nur Namen, keine Inhalte."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aus der Namensliste ein Element je Datei - ohne einen Byte Inhalt.\n//\n// WAS DIESER BAUSTEIN LIEFERT, ist genau das, was \"Nur ein Bereich je\n//   Durchgang\" braucht: Dateiname und Ordner. Vorher kamen beide aus\n//   item.binary.data - also aus einer Datei, die dafuer erst vollstaendig\n//   gelesen werden musste. Jetzt stehen sie im json, und gelesen wird erst\n//   hinter der Sperre, und nur die Charge.\n//\n// WARUM 'muster' NEBEN 'pfad' STEHT. n8n gibt den Dateiwaehler von\n//   \"Daten vom Server laden\" an fast-glob weiter - also an einen\n//   MUSTERLESER, nicht an einen Pfad. In 'Angebot (2) [alt].pdf' ist\n//   '(2)' eine Gruppe und '[alt]' eine Zeichenklasse; als Muster gelesen\n//   findet dieser Pfad die eigene Datei NICHT. Sie fiele lautlos aus dem\n//   Durchgang, bliebe im Eingang liegen und wuerde nach\n//   KI4KI_CLAIM_MINUTEN aussortiert - ohne dass irgendwo ein Fehler steht.\n//   Deshalb wird hier entschaerft. 'pfad' bleibt unentschaerft: er ist\n//   der Schluessel, an dem \"Angaben wieder anheften\" die Angaben\n//   wiederfindet, und er steht so auch im Protokoll.\nconst roh = String(($input.all()[0] || {}).json\n                   && ($input.all()[0].json.stdout || '')) || '';\n\nconst _marke = /(^|[\\u0000\\n])KI4KI-GROESSEN\\n/.exec(roh);\nconst namenText = _marke ? roh.slice(0, _marke.index + _marke[1].length) : roh;\nconst _nachGroessen = _marke ? roh.slice(_marke.index + _marke[0].length) : '';\nconst _stI = (() => {\n  let i = _nachGroessen.lastIndexOf('KI4KI-STOERUNG\\n');\n  while (i > 0 && _nachGroessen[i - 1] !== '\\n') i = _nachGroessen.lastIndexOf('KI4KI-STOERUNG\\n', i - 1);\n  return i;\n})();\nconst _vorStoerung = _stI >= 0 ? _nachGroessen.slice(0, _stI) : _nachGroessen;\nconst stoerungText = _stI >= 0 ? _nachGroessen.slice(_stI + 'KI4KI-STOERUNG\\n'.length) : '';\nconst _vm = /(^|\\n)KI4KI-VERMERK\\n/.exec(_vorStoerung);\nconst groessenText = _vm ? _vorStoerung.slice(0, _vm.index + _vm[1].length) : _vorStoerung;\nconst vermerkText = _vm ? _vorStoerung.slice(_vm.index + _vm[0].length) : '';\nconst stoerung = {};\nfor (const zeile of stoerungText.split('\\n')) {\n  const m = /^([a-z0-9]{8,}) (\\d+)(?: [a-z0-9-]+)?\\s*$/.exec(zeile);\n  if (m) stoerung[m[1]] = Number(m[2]);\n}\nconst verdacht = {};\nfor (const zeile of vermerkText.split('\\n')) {\n  const m = /^([a-z0-9]{8,})(?: (\\d+))?\\s*$/.exec(zeile);\n  if (m) verdacht[m[1]] = Math.max(verdacht[m[1]] || 0, Number(m[2] || 0));\n}\nconst groessen = new Map();\nfor (const zeile of groessenText.split('\\n')) {\n  const m = /^(\\d+) (\\/.*)$/.exec(zeile);\n  if (m) groessen.set(m[2], Number(m[1]));\n}\nconst teile = (namenText.indexOf('\\u0000') !== -1) ? namenText.split('\\u0000')\n                                                   : namenText.split('\\n');\n\nif (roh.length > 5 * 1024 * 1024) {\n  console.log(`[Eingang] ⚠ Die Namensliste misst `\n              + `${(roh.length / 1048576).toFixed(1)} MB. executeCommand `\n              + `kappt bei 10 MB und behaelt das ENDE - die ersten `\n              + `Dateien fielen dann lautlos weg. Eingang verkleinern `\n              + `oder die Liste in Haeppchen lesen.`);\n}\n\n// fast-globs escapePath fuer POSIX, OHNE ( ) [ ] - die entschaerft n8n\n// selbst (siehe oben).\nconst entschaerfen = (s) => String(s).replace(/[\\\\$^*+?{}|!@]/g, '\\\\$&');\n\nconst raus = [];\nfor (const z of teile) {\n  const pfad = z.replace(/^[\\r\\n]+|[\\r\\n]+$/g, '');\n  if (!pfad) continue;\n  const i = pfad.lastIndexOf('/');\n  if (i < 1) continue;            // ohne Ordner kein sicherer Schluessel\n  raus.push({ json: {\n    pfad: pfad,\n    muster: entschaerfen(pfad),\n    // Die Namen sind dieselben wie in binary.data - \"Nur ein Bereich je\n    // Durchgang\" liest sie ueber angabe() aus beiden Quellen.\n    fileName: pfad.slice(i + 1),\n    directory: pfad.slice(0, i),\n    // Byte laut stat, null = unbekannt.\n    groesse: groessen.has(pfad) ? groessen.get(pfad) : null,\n  } });\n}\n\n// KEIN stiller Rueckfall auf \"nichts\". Ein leerer Eingang ist ein\n//   normaler Zustand und endet hier mit einer leeren Liste - dann wird\n//   \"Nur ein Bereich je Durchgang\" gar nicht erst eingeplant, \"Sperre\n//   setzen\" ebenso wenig, und es wird auch keine Sperre gesetzt, die\n//   niemand freigibt. Genau so lief es vorher auch, als \"Daten vom Server\n//   laden\" bei leerem Eingang nichts lieferte.\n// Der Verdacht reist am ERSTEN Element mit - \"Nur ein Bereich je\n// Durchgang\" sucht ihn dort. Nur Kennungen und Zahlen.\nif (raus.length) raus[0].json.verdacht = verdacht;\nif (raus.length) raus[0].json.stoerung = stoerung;\nconsole.log(`[Eingang] ${raus.length} Dateien gefunden (nur Namen gelesen, `\n            + `keine Inhalte).`);\nreturn raus;\n"
+      },
+      "id": "7a1c0d44-3e1b-4a7e-9f21-0c3a5b8d1e02",
+      "name": "Dateiliste aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -944,
+        816
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Die Angaben wieder an die Datei heften.\n//\n// WARUM DAS NOETIG IST: \"Daten vom Server laden\" ist ein\n//   Read/Write-Baustein. Er baut je gefundener Datei ein NEUES Element und\n//   fuellt nur dessen binary; das json des Elements, das hineinging, wirft\n//   er weg. Ohne diesen Baustein waeren damit alle Marken weg, die \"Nur ein\n//   Bereich je Durchgang\" gesetzt hat - allen voran 'belegquelle'. Folge:\n//   Die mitgelieferte PDF neben einem Office-Original liefe wieder durch\n//   Docling (293 von 779 PDF im gemessenen Bestand) - der Unterschied\n//   zwischen Tagen und Wochen.\nconst vorher = new Map();\ntry {\n  for (const e of $('Dateien zurueckholen').all()) {\n    const p = String((e.json || {}).pfad || '');\n    if (p) vorher.set(p, e.json);\n  }\n} catch (e) {\n  console.log('[Anheften] Die Dateiliste ist nicht abrufbar (' + e.message\n              + ') - die Dateien fahren ohne ihre Marken weiter.');\n}\n\nconst raus = [];\nlet ohne = 0;\nfor (const e of $input.all()) {\n  const b = (e.binary && e.binary.data) || null;\n  if (!b) {\n    // Kein Binaerfeld: entweder das Leer-Element von alwaysOutputData oder\n    // eine Datei, die sich nicht lesen liess (onError). NICHT wegwerfen:\n    // Eine leere Liste hiesse, dass der naechste Baustein nicht eingeplant\n    // wird - dann laeuft \"Sperre freigeben\" nie, und die Sperre bliebe bis\n    // zum 120-Minuten-Notnagel liegen.\n    raus.push(e);\n    continue;\n  }\n  const p = String(b.directory || '') + '/' + String(b.fileName || '');\n  const alt = vorher.get(p);\n  if (!alt) { ohne++; raus.push(e); continue; }\n  raus.push({ json: Object.assign({}, alt, e.json || {}), binary: e.binary });\n}\n\nif (ohne) {\n  // Kein Abbruch - aber sichtbar. Passt ein Pfad nicht, faehrt die Datei\n  // ohne ihre Marken weiter (sie wird dann hoechstens unnoetig durch\n  // Docling geschickt); stillschweigend soll das nicht geschehen.\n  console.log(`[Anheften] ${ohne} von ${raus.length} Dateien ohne Angaben - `\n              + `der Pfad aus der Liste und der gelesene Pfad gehen `\n              + `auseinander.`);\n}\nreturn raus;\n"
+      },
+      "id": "7a1c0d44-3e1b-4a7e-9f21-0c3a5b8d1e03",
+      "name": "Angaben wieder anheften",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -512,
+        816
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "uK5WCYhjVqPawcvP",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/Jh0dMOPVuu2ZKhzD",
+          "cachedResultName": "Dateien in JSON umwandeln (Master)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "fileExtension": "={{ $json.fileType }}",
+            "massenlauf": "={{ $json.massenlauf === true }}",
+            "lauf": "={{ $execution.id }}"
+          },
+          "matchingColumns": [
+            "fileExtension"
+          ],
+          "schema": [
+            {
+              "id": "fileExtension",
+              "displayName": "fileExtension",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "massenlauf",
+              "displayName": "massenlauf",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": false,
+              "type": "boolean"
+            },
+            {
+              "id": "lauf",
+              "displayName": "lauf",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": false,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -576,
+        576
+      ],
+      "name": "Dateien in JSON umwandeln",
+      "id": "b6916f54-de72-4dd5-bdaa-57808ec7292d",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const fileName = $input.item.binary?.data?.fileName || '';\nconst extension = fileName.includes('.')\n  ? fileName.split('.').pop().toLowerCase()\n  : 'unknown';\n\nlet fileType = 'unsupported';\n\nif (extension === 'pdf') fileType = 'pdf';\nelse if (extension === 'csv') fileType = 'csv';\nelse if (extension === 'txt') fileType = 'txt';\nelse if (extension === 'html' || extension === 'htm') fileType = 'html';\nelse if (extension === 'xlsx' || extension === 'xls') fileType = 'excel';\n// Word/PowerPoint: die Unterkette wandelt sie zuerst nach PDF (office-dienst),\n// damit Folien/Seiten, Fundstellen und Markierungen funktionieren.\nelse if (['doc', 'docx', 'odt', 'rtf'].includes(extension)) fileType = 'word';\nelse if (['ppt', 'pptx', 'odp'].includes(extension)) fileType = 'praesentation';\n\n// Die mitgelieferte PDF neben einem Office-Original geht NICHT durch\n//   Docling. Ihr Text wird nie hochgeladen (sie ist kein eigenes Dokument),\n//   also waere jede Minute Docling-Zeit an ihr verschenkt - bei 293 von 779\n//   PDF im gemessenen Bestand ist das der Unterschied zwischen Tagen und\n//   Wochen. 'belegquelle' faellt in Ablaufplan 2 durch alle Zweige bis Tika;\n//   der Unterablauf liefert damit weiter GENAU EIN Element je Datei, und die\n//   Paarung ueber den Dateinamen bleibt heil.\nif ($input.item.json.belegquelle === true) fileType = 'belegquelle';\n\n// Massenlauf-Automatik: Hat \"Sperre setzen\" den Durchgang als Massenlauf\n// erkannt, bekommt jedes Dokument die Marke. Die Unterkette liest sie und\n// laesst die Bildbeschreibung aus; \"Ablage entscheiden\" fuehrt die\n// Vormerkliste. Fehlt der Knoten (z.B. Handstart), gilt Normallauf.\nlet massenlauf = false;\ntry {\n  massenlauf = /MASSENLAUF/.test(String($('Sperre setzen').first().json.stdout || ''));\n} catch (e) { massenlauf = false; }\n\nreturn {\n  json: {\n    ...$input.item.json,\n    fileName,\n    extension,\n    fileType,\n    massenlauf\n  },\n  binary: $input.item.binary\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -784,
+        816
+      ],
+      "id": "f2ed6ca3-6d90-4c34-b195-4bab20b54872",
+      "name": "Dateien klassifizieren",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -128,
+        576
+      ],
+      "id": "b1c4fcc4-6e6f-4faf-8dee-1ffa40e5cc70",
+      "name": "Loop: LLM Dokumentenanalyse"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map((item) => {\n  const doc = item.json;\n\n  // doc.schluessel, NICHT $json.schluessel: In einer .map()-Schleife\n  //   zeigt $json immer auf das ERSTE Element. Der Waechter haette damit\n  //   allen Dateien eines Durchgangs den Schluessel der ersten gegeben -\n  //   und genau das ist die Dublettenfalle, die hier beseitigt wird.\n  //   Am laufenden System gefunden, nicht beim Lesen.\n  const _sl = String(doc.schluessel || '');\n  if (!_sl) {\n    throw new Error('Kein Schluessel an diesem Dokument - Durchgang '\n                    + 'abgebrochen, damit kein unauffindbarer '\n                    + 'Bestandseintrag entsteht.');\n  }\n  const safeName = _sl.replace(/\\.[^.]+$/, '').trim();\n  const { parsed_text: _ohne, ...angaben } = doc;\n  const jsonString = JSON.stringify(Object.assign(angaben,\n    { text_length: (typeof _ohne === 'string') ? _ohne.length : (doc.text_length || 0) }), null, 2);\n  const outputFilename = `${safeName}.json`;\n\n  return {\n    json: {\n      ...doc,\n      output_filename: outputFilename,\n      output_path: `/files/json/${outputFilename}`,\n      json_text: jsonString\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        672
+      ],
+      "id": "ab5c97a4-5019-489d-a8fb-b41df5ffaa3f",
+      "name": "JSON-Datei für Dokumente vorbereiten",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map((item, index) => {\n  const rawContent = item.json.message?.content || '{}';\n  const llmData = JSON.parse(rawContent);\n\n  const baseDoc = $('Nur Dokumente hochladen').itemMatching(index).json;\n\n  return {\n    json: {\n      ...baseDoc,\n      document_type: llmData.document_type || 'unknown',\n      language: llmData.language || 'unknown',\n      domain: llmData.domain || 'unknown',\n      subdomain: llmData.subdomain || 'unknown',\n      methods: llmData.methods || [],\n      keywords: llmData.keywords || [],\n      tags: llmData.tags || [],\n      summary: llmData.summary || '',\n      llm_model: item.json.model || '',\n      llm_done: item.json.done || false\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        672
+      ],
+      "id": "90347624-36fd-4ae0-bca6-76d83ac27c61",
+      "name": "LLM Taggs mit Ursprungsdatei verknüpfen",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "J8pPkKTKmkFTXjGn",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/35U3iJTQ3qNTz3t8",
+          "cachedResultName": "Markdown-Datei erzeugen (Master)"
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        96,
+        320
+      ],
+      "name": "Markdown-Datei erzeugen",
+      "id": "9ed56e91-0b14-42ee-b513-1f9d749d61e3",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $json.markdown_path }}",
+        "dataPropertyName": "=data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        320,
+        320
+      ],
+      "id": "e1ce567f-a65e-4f0b-8c13-e3589861c82f",
+      "name": "Markdown speichern",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Laeuft, wenn ein Dokument scheitert.\n//\n// Zwei Dinge passieren hier, und das zweite fehlte frueher:\n//   1. Der Grund wird protokolliert.\n//   2. Die PDF wird nach aussortiert/ gelegt - sonst liegt sie weiter in\n//      input/ und scheitert bei jedem Lauf aufs Neue, ohne dass es\n//      jemandem auffaellt.\nconst items = $input.all();\nconst zeit = $now.toFormat('yyyy-LL-dd HH:mm:ss');\n\nconst dq = s => '\"' + String(s).replace(/[\\\\\"$`]/g, m => '\\\\' + m) + '\"';\nconst raus = [];\nfor (const item of items) {\n  const j = item.json || {};\n  const quelle = j.source_path || j.original_path || '';\n  const datei = j.filename || (quelle ? quelle.split('/').pop() : 'unbekannt');\n  const fehler =\n    (item.error && (item.error.message || item.error.description)) ||\n    (j.error && (j.error.message || j.error)) ||\n    j.errorMessage ||\n    'unbekannter Fehler';\n  const text = String(fehler).replace(/[\\r\\n]+/g, ' ').trim().slice(0, 400);\n\n  raus.push({\n    json: {\n      zeile: `[${zeit}] ${datei} | ${text}`,\n      quelle: quelle,\n      ziel: j.aussortiert_path || '',\n      log: j.aussortiert_log || '',\n      bereich: j.bereich || '',\n      // Ein fertiger, shell-sicherer Befehl (Apostroph/Anfuehrungszeichen im Namen)\n      befehl: (quelle && j.aussortiert_path)\n        ? `mkdir -p \"$(dirname ${dq(j.aussortiert_path)})\" && printf '%s\\\\n' ${dq(`[${zeit}] ${datei} | ${text}`)} >> ${dq(j.aussortiert_log || '/dev/null')} && mv -n ${dq(quelle)} ${dq(j.aussortiert_path)}`\n        : 'true'\n    }\n  });\n}\nreturn raus;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        1008
+      ],
+      "id": "102d1e7a-5ced-47d1-8197-81c37a695426",
+      "name": "ErrorProtokoll",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "maxItems": "={{ Math.max(Number($env.KI4KI_MENGE_JE_LAUF) || 25, 2) }}"
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        -832,
+        576
+      ],
+      "id": "b68d1fe3-6e8c-405a-95a6-821d656b90ce",
+      "name": "Menge begrenzen (Testlauf)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://anythingllm:3001/api/v1/workspace/{{$('Code').first().json.bereich}}/update-embeddings",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.KI4KI_API_KEY}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ adds: ($json.documents || []).map(d => d.location) }) }}",
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        768,
+        320
+      ],
+      "id": "1d7237df-9539-492c-bc6f-bb86a04c04f3",
+      "name": "In Workspace einbetten (durchsuchbar machen)",
+      "onError": "continueRegularOutput",
+      "notes": "Upload legt die Datei nur in die Bibliothek. Erst dieser Schritt macht sie im Workspace durchsuchbar."
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "2bf4a21b-148c-4076-b60b-15bb02688f00",
+      "name": "Jede Minute nachsehen",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1248,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ki4ki-aufnahme",
+        "options": {}
+      },
+      "id": "14652eee-6dc7-4e57-8097-99c2b9192f5b",
+      "name": "Von der Oberflaeche angestossen",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1248,
+        944
+      ],
+      "webhookId": "f473cde1-4dc7-4820-8304-aaac44783e53"
+    },
+    {
+      "parameters": {
+        "command": "=for f in /files/dokumente/*/bereich.json; do\n  [ -f \"$f\" ] || continue\n  d=$(dirname \"$f\"); b=$(basename \"$d\")\n  # Ohne jq: den Wert hinter \"ablage\" herausschneiden.\n  a=$(tr -d \" \\n\" < \"$f\" | sed -n 's/.*\"ablage\":\"\\([^\"]*\\)\".*/\\1/p')\n  printf '%s\\t%s\\n' \"$b\" \"${a:-$b}\"\ndone"
+      },
+      "name": "Bereiche einlesen",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "alwaysOutputData": true,
+      "id": "d13d5216-bb3c-4094-8d9f-b477698ade2a",
+      "position": [
+        -1440,
+        416
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Welcher Ordner legt in welchem AnythingLLM-Ordner ab?\n//\n// Die Zuordnung kommt als Text herein (eine Zeile je Bereich,\n// \"<ordner>\\t<ablage>\"), nicht als Datei. Grund: n8n legt Dateiinhalte\n// mit N8N_DEFAULT_BINARY_DATA_MODE=filesystem auf die Platte, im\n// Datensatz steht nur ein Verweis. Wer den fuer den Inhalt haelt, liest\n// Unsinn - und merkt es nicht, weil JSON.parse still scheitert.\nconst roh = ($input.all()[0]?.json?.stdout) || '';\nconst karte = {};\nfor (const zeile of roh.split('\\n')) {\n  const [bereich, ablage] = zeile.split('\\t');\n  if (bereich && bereich.trim()) karte[bereich.trim()] = (ablage || bereich).trim();\n}\n\nif (!Object.keys(karte).length) {\n  // Kein stiller Rueckfall. Ohne Karte wuerde jedes Dokument im Ordner\n  // seines Bereichsnamens landen statt im vorgesehenen - und ein\n  // Arbeitsbereich haette seinen Bestand in zwei Ordnern liegen.\n  // Das faellt niemandem auf und laesst sich hinterher nicht mehr\n  // auseinanderhalten. Deshalb hier Schluss.\n  throw new Error('Keine bereich.json gefunden - Durchgang abgebrochen, ' +\n                  'damit nichts am falschen Ort abgelegt wird.');\n}\nreturn [{ json: { karte, anzahl: Object.keys(karte).length } }];\n"
+      },
+      "name": "Bereichskarte bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "4f299b0b-652e-407b-9708-9bfd7a79b762",
+      "position": [
+        -1248,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.befehl }}"
+      },
+      "name": "Aussortieren",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        496,
+        1360
+      ],
+      "id": "e1bd0b3b-8364-4f7b-ac1d-912b330e2467",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "command": "=# Was kein Dokument ist (Merkdateien, Office-Sperrdateien, die Buchhaltung\n# dieser Anlage), wurde bis heute in \"Nur ein Bereich je Durchgang\" nur\n# uebersprungen und blieb im Eingang liegen: vier 'bilder-nachholen.txt',\n# elf Tage, rund 3.000 Leerlaeufe. Der fertige mv-Befehl kommt aus genau\n# jenem Baustein; die Namensliste steht NUR dort und wird hier nicht\n# nachgebaut.\n#\n# Warum hier und nicht wie bei der Belegquelle in \"Ablage entscheiden\":\n#   Dort haengt alles am Upload. Liegt im Eingang nur Abfall, gibt \"Nur\n#   Dokumente hochladen\" eine leere Liste zurueck, die Schleife laeuft\n#   nicht an, \"Ablage entscheiden\" und \"Sperre freigeben\" ebenso wenig -\n#   die Sperre bliebe bis zum 120-Minuten-Notnagel liegen. Hier laeuft der\n#   Befehl VOR der Sperre und vor der Unterkette: nicht gewandelt, nicht\n#   hochgeladen, nicht eingebettet, kein Eintrag im Katalog.\n# --- PARKEN ---\n# - Ueberschrieben wird nie (mv -n), geloescht auch nicht.\n# - Die Zeile im parkplatz.log entsteht NUR nach einem echten Umzug:\n#   Zeit | Bereich | Kennung | Grund. KEIN Dateiname - bau/parkplatz-liste.sh\n#   ordnet Kennung und Datei auf dem Server wieder zu.\nki4ki_parken() {\n  # $1 Quelle, $2 Ziel, $3 parkplatz.log, $4 Bereich, $5 Kennung, $6 Grund\n  [ -e \"$1\" ] || return 1\n  z=\"$2\"\n  if [ -e \"$z\" ]; then\n    d=$(dirname \"$z\")\n    b=$(basename \"$z\")\n    case \"$b\" in\n      ?*.*) s=\"${b%.*}\"; e=\".${b##*.}\" ;;\n      *) s=\"$b\"; e=\"\" ;;\n    esac\n    h=$(echo \"$5\" | cut -c1-8)\n    z=\"$d/$s.$h$e\"\n    i=2\n    while [ -e \"$z\" ]; do\n      z=\"$d/$s.$h-$i$e\"\n      i=$((i + 1))\n    done\n  fi\n  mkdir -p \"$(dirname \"$z\")\" || return 1\n  mv -n \"$1\" \"$z\" || return 1\n  [ -e \"$1\" ] && return 1\n  echo \"[$(date \"+%Y-%m-%d %H:%M:%S\")] $4 | $5 | $6\" >> \"$3\"\n  return 0\n}\n# --- ENDE PARKEN ---\n{{ $json.aufraeumen || '# nichts wegzuraeumen' }}\n# Lag NUR Abfall im Eingang, traegt das eine durchgereichte Element die\n#   Marke nur_aufraeumen. Dann ist die Arbeit mit dem Wegraeumen getan:\n#   ABBRUCH, keine Sperre setzen. \"Dateien zurueckholen\" liest das Wort und\n#   beendet den Zweig still; der naechste Durchgang in fuenf Minuten findet\n#   einen sauberen Eingang vor.\n{{ $json.nur_aufraeumen === true ? 'echo \"KI4KI-ABBRUCH: Im Eingang lagen nur Nicht-Dokumente - weggeraeumt, kein Durchgang noetig.\"; exit 0' : '# es gab auch echte Arbeit - weiter' }}\n\n# Claim-Garantie: Was laenger als KI4KI_CLAIM_MINUTEN in input/ liegt, hat\n# ein gescheiterter Durchgang liegengelassen (im Alltag sind es unter 60\n# Minuten). Ohne diesen Riegel greift der Zeitplan dieselbe Datei immer\n# wieder auf - Endlos-Schleife, Grafikkarte dauerhaft belegt. Raus nach\n# aussortiert/, mit Grund im claim.log; von dort kann ein Mensch sie\n# nach Pruefung zurueck in input/ legen.\n#\n# FUER EINEN MASSENLAUF IST DIE VORGABE 180 ZU KNAPP - sie wirft den\n#   Bestand weg. Rechnung: hoechstens KI4KI_MENGE_JE_LAUF (25) Dateien je\n#   Durchgang bei einem Durchgang je Minute, also allein dafuer mindestens\n#   247 Minuten fuer 6.151 Dateien. Gemessen am ctime-Histogramm frueherer\n#   Laeufe: bester je erreichter Durchsatz 49 Dokumente/h (davor 34/h) -\n#   selbst der saubere Fall (2.045 Dateien) dauert 42 bis 60 Stunden. Nach\n#   180 Minuten sind rund 100-150 Dateien durch; weil alle Dateien eines\n#   Massen-Einwurfs nahezu denselben ctime tragen, wandern die uebrigen\n#   Tausende dann in EINEM Rutsch nach aussortiert/. Vor einem Massenlauf\n#   also KI4KI_CLAIM_MINUTEN in der .env hochsetzen - Richtwert und\n#   Rechenweg stehen in doku/BETRIEB.md.\n#\n# GEPRUEFT, NICHT EINGESETZT. Unquotiert waere der Wert ein Einfallstor:\n#   \"abc\" ergaebe einen find-Syntaxfehler (die Claim-Garantie liefe dann\n#   stillschweigend nie mehr), \"180 -delete\" ein zusaetzliches Argument.\n#   Alles, was keine Zahl mit hoechstens sieben Stellen ueber 0 ist, faellt\n#   deshalb auf die Vorgabe zurueck - auch die 0 selbst, die sonst JEDE\n#   Datei sofort aussortieren wuerde.\n# export, damit das Kind-sh im -exec den Wert fuer das claim.log kennt.\nCLAIM=\"${KI4KI_CLAIM_MINUTEN:-180}\"\ncase \"$CLAIM\" in\n  ''|*[!0-9]*|????????*) CLAIM=0 ;;\nesac\nif [ \"$CLAIM\" -lt 1 ]; then\n  # Der Wert selbst wird NICHT ausgegeben: Diese Ausgabe ist ein\n  #   Vertrag - \"Dateien zurueckholen\" sucht darin KI4KI-ABBRUCH,\n  #   \"Ablage entscheiden\" sucht MASSENLAUF.\n  echo \"WARNUNG: KI4KI_CLAIM_MINUTEN ist keine Zahl ueber 0 - es gilt die Vorgabe 180 Minuten.\"\n  CLAIM=180\nfi\nexport CLAIM\nfind /files/dokumente/*/input -type f -not -name \".*\" -cmin \"+$CLAIM\" -exec sh -c '\n  for f do\n    b=${f%%/input/*}\n    r=${f#*/input/}\n    mkdir -p \"$b/aussortiert/$(dirname \"$r\")\"\n    mv \"$f\" \"$b/aussortiert/$r\" && \\\n      echo \"$(date \"+%Y-%m-%d %H:%M:%S\") claim: $(basename \"$f\") nach aussortiert/ - lag laenger als $CLAIM Minuten in input/, ohne abgelegt zu werden. Grund: siehe aussortiert.log (gleicher Ordner) und die n8n-Ausfuehrungen (Port 5678)\" >> \"$b/aussortiert/claim.log\"\n  done' sh {} + 2>/dev/null\n\n# REIHENFOLGE: DER NOTNAGEL STEHT VOR DER LEERLAUF-WACHE. Stand er\n#   dahinter, war er bei leerem Eingang unerreichbar - die Wache steigt\n#   davor mit exit 0 aus. Eine Sperre, die ein abgestuerzter Durchgang\n#   liegengelassen hat, blieb dann genau so lange liegen, wie nichts Neues\n#   eintrifft: Der Zeitplan kommt jede Minute, sieht einen leeren Eingang,\n#   geht wieder - und raeumt die Sperre nie weg. Kommt dann Arbeit, steht\n#   sie vor der alten Sperre und muss selbst erst 120 Minuten warten.\n#   Seit die Wache dieselbe Sicht hat wie alle anderen (keine versteckten\n#   Dateien) traf das sogar den Normalfall: Bleiben nur die 151 .DS_Store\n#   & Co. uebrig, steigt sie sofort aus.\n# Das mkdir bleibt HINTER der Wache. Zieht es jemand mit nach vorn,\n#   setzt ein Leerlauf wieder eine Sperre, die niemand freigibt - genau\n#   der Zustand, gegen den die Wache ueberhaupt da ist.\nL=\"/files/json/.lauf.sperre\"\n# Vergessene Sperre nach 120 Minuten aufheben - Notnagel gegen einen\n# Absturz mitten im Durchgang.\nif [ -d \"$L\" ] && [ -n \"$(find \"$L\" -maxdepth 0 -mmin +120 2>/dev/null)\" ]; then\n  rmdir \"$L\" 2>/dev/null\nfi\n\n# Erst nachsehen, ob es ueberhaupt Arbeit gibt. Ohne das setzt ein\n# Durchgang mit leerem Eingang die Sperre und laesst sie liegen: Die\n# Kette endet sofort, und \"Sperre freigeben\" am Ende wird nie\n# erreicht. Dadurch war die Aufnahme schon einmal Stunden dicht.\n#\n# -not -name \".*\" - DIESELBE SICHT WIE ALLE ANDEREN. Diese Wache war\n#   die EINZIGE von vier Stellen, die auch versteckte Dateien zaehlte; das\n#   Einlesen (fast-glob mit dot:false), die Claim-Garantie und der\n#   ANZ-Zaehler schliessen sie aus. Im Bestand liegen 151 versteckte\n#   Dateien (66x .DS_Store, 66x ._.DS_Store, 19 weitere ._*). Bleiben am\n#   Ende nur noch die uebrig, haelt diese Wache den Eingang fuer belegt,\n#   setzt die Sperre und schickt ein Phantom-Element weiter - und weil der\n#   Rest der Kette nichts zu tun findet, wird \"Sperre freigeben\" nie\n#   erreicht: Dauerleerlauf bis zum 120-Minuten-Notnagel, jede Minute neu.\nif [ -z \"$(find /files/dokumente/*/input -type f -not -name \".*\" 2>/dev/null | head -1)\" ]; then\n  [ -d \"$L\" ] || rm -f /files/json/.lauf.stoerung\n  echo \"KI4KI-ABBRUCH: Nichts im Eingang - kein Durchgang noetig.\"\n  exit 0\nfi\n\n# --- PAUSE NACH STOERUNG ---\nPAUSE=\"${KI4KI_STOERUNG_PAUSE_MIN:-5}\"\ncase \"$PAUSE\" in\n  ''|*[!0-9]*|????*) PAUSE=5 ;;\nesac\nif [ \"$PAUSE\" -gt 60 ]; then PAUSE=5; fi\nPM=\"/files/json/.lauf.stoerung.pause\"\nif [ \"$PAUSE\" -gt 0 ] && [ -f \"$PM\" ] && [ -n \"$(find \"$PM\" -maxdepth 0 -mmin \"-$PAUSE\" 2>/dev/null)\" ]; then\n  echo \"KI4KI-ABBRUCH: Pause nach einer voruebergehenden Stoerung der Texterkennung (KI4KI_STOERUNG_PAUSE_MIN=$PAUSE) - danach geht es weiter.\"\n  exit 0\nfi\n# --- ENDE PAUSE ---\n\n# Unteilbar: Zwei gleichzeitige Versuche, genau einer gewinnt.\nmkdir \"$L\" 2>/dev/null || { echo \"KI4KI-ABBRUCH: Es laeuft bereits ein Durchgang.\"; exit 0; }\necho \"Sperre gesetzt.\"\n\n# --- SCHLEIFENBREMSE ---\nP=\"/files/json/.lauf.paket\"\nV=\"/files/json/.lauf.verdacht\"\nF=\"/files/json/.lauf.paket.fertig\"\n# Die Textsummen der Unterausfuehrungen (Ablaufplan 2) gehoeren je einem\n# Durchgang - die alten weg.\nrm -f /files/json/.textsumme-*\n# Ab hier KEINE Musterauflösung (set -f): Ein kaputter Vermerk mit einem\n#   Stern wurde sonst von \"for k in $(...)\" zu den Dateinamen im\n#   Arbeitsverzeichnis aufgeblaeht - und Namen landeten im Verdacht.\n#   Zusaetzlich gilt als Kennung nur, was aus a-z0-9 besteht.\nset -f\nMAXV=\"${KI4KI_MAX_VERSUCHE:-2}\"\ncase \"$MAXV\" in\n  ''|*[!0-9]*|????*) MAXV=0 ;;\nesac\nif [ \"$MAXV\" -lt 1 ]; then\n  echo \"WARNUNG: KI4KI_MAX_VERSUCHE ist keine Zahl von 1 bis 999 - es gilt die Vorgabe 2.\"\n  MAXV=2\nfi\nPAKET_MODUS=\"mehr\"\nVERDACHT_DA_GESETZT=0\nVERDACHT_DA=\" \"\nSTOERUNG_WEG=\" \"\nVTEXT=\"\"\n[ -f \"$V\" ] && VTEXT=$(cat \"$V\" 2>/dev/null)\nALTE=\" $(echo \"$VTEXT\" | while read -r a b; do if [ -n \"$a\" ]; then printf \"%s \" \"$a\"; fi; done)\"\nzaehler() {\n  echo \"$VTEXT\" | while read -r a b; do\n    if [ \"$a\" = \"$1\" ]; then echo \"$b\"; break; fi\n  done\n}\nsetze() {\n  # $1 Kennung, $2 Zaehler - leer heisst: aus dem Verdacht streichen.\n  VTEXT=$(echo \"$VTEXT\" | while read -r a b; do\n    if [ -n \"$a\" ] && [ \"$a\" != \"$1\" ]; then echo \"$a $b\"; fi\n  done)\n  if [ -n \"$2\" ]; then\n    VTEXT=\"$VTEXT\n$1 $2\"\n  fi\n}\n# .lauf.stoerung: \"Kennung Zahl Merkmal\" je Datei, an der die Texterkennung\n#   VORUEBERGEHEND scheiterte. Gezaehlt beim Ablegen (ki4ki_stoerung), geparkt\n#   HIER ab KI4KI_MAX_VERSUCHE, vor der naechsten Wandlung. Macht niemanden\n#   verdaechtig (kein Einzeldurchgang). Liegt die Datei nicht mehr im Eingang,\n#   faellt die Zeile weg (STOERUNG_WEG). doku/BETRIEB.md 5.2.\nS=\"/files/json/.lauf.stoerung\"\nSTEXT=\"\"\n[ -f \"$S\" ] && STEXT=$(cat \"$S\" 2>/dev/null)\nstoer_zahl() {\n  echo \"$STEXT\" | while read -r a b c; do\n    if [ \"$a\" = \"$1\" ]; then echo \"$b\"; break; fi\n  done\n}\nstoer_merkmal() {\n  echo \"$STEXT\" | while read -r a b c; do\n    if [ \"$a\" = \"$1\" ]; then echo \"$c\"; break; fi\n  done\n}\nstoer_weg() {\n  STEXT=$(echo \"$STEXT\" | while read -r a b c; do\n    if [ -n \"$a\" ] && [ \"$a\" != \"$1\" ]; then\n      if [ -n \"$c\" ]; then echo \"$a $b $c\"; else echo \"$a $b\"; fi\n    fi\n  done)\n}\nPF=\"/files/json/.lauf.parkfehler\"\nPFTEXT=\" \"\nif [ -f \"$PF\" ]; then\n  for k in $(cat \"$PF\" 2>/dev/null); do\n    case \"$k\" in\n      ''|*[!a-z0-9]*) ;;\n      *) PFTEXT=\"$PFTEXT$k \" ;;\n    esac\n  done\nfi\npf_weg() {\n  _pfneu=\" \"\n  for _pfk in $PFTEXT; do\n    if [ \"$_pfk\" != \"$1\" ]; then _pfneu=\"$_pfneu$_pfk \"; fi\n  done\n  PFTEXT=\"$_pfneu\"\n}\nGEHALTEN=0\nparke_einheit() {\n  # $1 Kennung $2 Quelle $3 Parkplatz $4 Log $5 Bereich $6 Meldewort $7 Grund\n  # $8 Grund der Seitenquelle; $9 ${10} ${11} deren Kennung/Quelle/Parkplatz\n  if ki4ki_parken \"$2\" \"$3\" \"$4\" \"$5\" \"$1\" \"$7\"; then\n    echo \"$6 $1\"\n    WEG=\"$WEG$1 \"\n    setze \"$1\" \"\"\n    stoer_weg \"$1\"\n    pf_weg \"$1\"\n    if [ -n \"$9\" ]; then\n      if ki4ki_parken \"${10}\" \"${11}\" \"$4\" \"$5\" \"$9\" \"$8\"; then\n        echo \"$6 $9\"\n        WEG=\"$WEG$9 \"\n      fi\n      setze \"$9\" \"\"\n      stoer_weg \"$9\"\n    fi\n  else\n    echo \"KI4KI-ZURUECKGEHALTEN $1\"\n    WEG=\"$WEG$1 \"\n    GEHALTEN=$((GEHALTEN + 1))\n    case \"$PFTEXT\" in\n      *\" $1 \"*) ;;\n      *)\n        if ( echo \"[$(date \"+%Y-%m-%d %H:%M:%S\")] $5 | $1 | Parken gescheitert (mv) - Datei bleibt in input/, Zaehler bleibt stehen. Rechte im Parkplatz pruefen. Diese Zeile steht nur einmal je Datei\" >> \"$4\" ) 2>/dev/null; then\n          PFTEXT=\"$PFTEXT$1 \"\n        fi\n        ;;\n    esac\n  fi\n}\n# 1. Vorlauf abgelegt: seine Dateien sind aus dem Verdacht.\nif [ -f \"$F\" ]; then\n  for k in $(cat \"$F\" 2>/dev/null); do\n    case \"$k\" in\n      ''|*[!a-z0-9]*|MODUS|mehr|einzel) ;;\n      *) setze \"$k\" \"\" ;;\n    esac\n  done\n  rm -f \"$F\"\nfi\n# 2. Vorlauf abgebrochen: seine Dateien unter Verdacht, ein Einzelabbruch zaehlt.\nNEU_VERDACHT=\" \"\nif [ -f \"$P\" ]; then\n  VMODUS=$(head -n 1 \"$P\" 2>/dev/null)\n  VANZ=0\n  for k in $(tail -n +2 \"$P\" 2>/dev/null); do\n    case \"$k\" in\n      ''|*[!a-z0-9]*) continue ;;\n    esac\n    VANZ=$((VANZ + 1))\n    n=$(zaehler \"$k\")\n    case \"$n\" in\n      ''|*[!0-9]*) n=0 ;;\n    esac\n    if [ \"$VMODUS\" = \"MODUS einzel\" ]; then n=$((n + 1)); fi\n    setze \"$k\" \"$n\"\n    NEU_VERDACHT=\"$NEU_VERDACHT$k \"\n  done\n  rm -f \"$P\"\n  echo \"KI4KI-VORLAUF-ABGEBROCHEN $VANZ ${VMODUS#MODUS }\"\nfi\nNEU=\"\"\nBLEIBT=\"\"\nWEG=\" \"\nGESEHEN=\" \"\nIM_PAKET=0\nREST=0\npaket_datei() {\n  # $1 Kennung, $2 Quelle, $3 Parkplatz, $4 parkplatz.log, $5 Bereich\n  # $6 $7 $8: Kennung, Quelle, Parkplatz der Seitenquelle (nur Office-Original)\n  IM_PAKET=$((IM_PAKET + 1))\n  GESEHEN=\"$GESEHEN$1 \"\n  if [ -n \"$6\" ]; then GESEHEN=\"$GESEHEN$6 \"; fi\n  [ -e \"$2\" ] || return 0\n  v=$(zaehler \"$1\")\n  case \"$v\" in\n    ''|*[!0-9]*) v=0 ;;\n  esac\n  sz=$(stoer_zahl \"$1\")\n  case \"$sz\" in\n    ''|*[!0-9]*) sz=0 ;;\n  esac\n  if [ \"$v\" -ge \"$MAXV\" ]; then\n    parke_einheit \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" \"KI4KI-GEPARKT\" \"Durchgang abgebrochen: $v-mal ALLEIN abgebrochen (KI4KI_MAX_VERSUCHE=$MAXV), hierher gelegt, Unterordner wie unter input/. Pruefen (Groesse? beschaedigt?), dann zurueck nach input/\" \"Durchgang abgebrochen: Seitenquelle (PDF) eines Office-Originals, das nach $v Einzelabbruechen geparkt wurde - mit ihm hierher gelegt\" \"$6\" \"$7\" \"$8\"\n    return 0\n  fi\n  if [ \"$sz\" -ge \"$MAXV\" ]; then\n    sm=$(stoer_merkmal \"$1\")\n    parke_einheit \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" \"KI4KI-GEPARKT-STOERUNG\" \"Texterkennung voruebergehend gestoert: $sz Fehlversuche (zuletzt ${sm:-unbekannt}, KI4KI_MAX_VERSUCHE=$MAXV) - die Datei ist vermutlich in Ordnung, Docling oder Tika konnten im Moment nicht (z. B. Grafikspeicher voll). Hierher gelegt statt aussortiert, Unterordner wie unter input/. Zurueck nach input/, sobald die Texterkennung wieder stabil laeuft\" \"Texterkennung voruebergehend gestoert: Seitenquelle (PDF) eines Office-Originals, das deshalb geparkt wurde - mit ihm hierher gelegt\" \"$6\" \"$7\" \"$8\"\n    return 0\n  fi\n  if [ \"$v\" -gt 0 ]; then echo \"KI4KI-WIEDERHOLT $1\"; fi\n  BLEIBT=\"$BLEIBT $1\"\n  return 0\n}\n{{ $json.paket || '# kein Paket - Handstart' }}\nif [ \"$IM_PAKET\" -gt 0 ]; then\n  for k in $BLEIBT; do\n    case \"$WEG\" in\n      *\" $k \"*) ;;\n      *) REST=$((REST + 1)); NEU=\"$NEU$k\n\" ;;\n    esac\n  done\n  if [ \"$REST\" -gt 0 ]; then\n    {\n      echo \"MODUS $PAKET_MODUS\"\n      printf \"%s\" \"$NEU\"\n    } > \"$P.neu\" && mv -f \"$P.neu\" \"$P\"\n  fi\nfi\n# 3. Verwaiste Zeilen weg: nur ALTE Zeilen, deren Datei weder im Eingang\n#    (VERDACHT_DA) noch in dieser Charge noch im eben abgebrochenen Vorlauf ist.\necho \"$VTEXT\" | while read -r a b; do\n  if [ -z \"$a\" ]; then continue; fi\n  if [ \"$VERDACHT_DA_GESETZT\" = 1 ]; then\n    case \"$ALTE\" in\n      *\" $a \"*)\n        case \"$VERDACHT_DA$GESEHEN$NEU_VERDACHT\" in\n          *\" $a \"*) ;;\n          *) continue ;;\n        esac\n        ;;\n    esac\n  fi\n  echo \"$a $b\"\ndone > \"$V.neu\"\nif [ -s \"$V.neu\" ]; then mv -f \"$V.neu\" \"$V\"; else rm -f \"$V.neu\" \"$V\"; fi\nfor k in $STOERUNG_WEG; do\n  case \"$k\" in\n    ''|*[!a-z0-9]*) ;;\n    *) stoer_weg \"$k\" ;;\n  esac\ndone\nSTEXT=$(echo \"$STEXT\" | while read -r a b c; do\n  case \"$a\" in\n    ''|*[!a-z0-9]*) ;;\n    *) if [ -n \"$c\" ]; then echo \"$a $b $c\"; else echo \"$a $b\"; fi ;;\n  esac\ndone)\nif [ -n \"$STEXT\" ]; then\n  echo \"$STEXT\" > \"$S.neu\" && mv -f \"$S.neu\" \"$S\"\nelse\n  rm -f \"$S\"\nfi\n# 5. Fehlschlag-Marken nur, solange die Datei einen Zaehler hat (G3-M1).\nPFNEU=\"\"\nfor k in $PFTEXT; do\n  if [ -n \"$(zaehler \"$k\")\" ] || [ -n \"$(stoer_zahl \"$k\")\" ]; then\n    PFNEU=\"$PFNEU $k\"\n  fi\ndone\nif [ -n \"$PFNEU\" ]; then echo \"$PFNEU\" > \"$PF\"; else rm -f \"$PF\"; fi\nif [ \"$IM_PAKET\" -gt 0 ] && [ \"$REST\" -lt 1 ]; then\n  # Alles geparkt oder verschwunden: Diese Charge hat keine Arbeit mehr.\n  # Die Sperre SELBST freigeben - sonst laege sie 120 Minuten.\n  rmdir \"$L\" 2>/dev/null\n  if [ \"$GEHALTEN\" -gt 0 ]; then\n    echo \"KI4KI-ABBRUCH: Keine Datei dieser Charge faehrt mit - $GEHALTEN Datei(en) liessen sich nicht parken (mv gescheitert, Rechte im Parkplatz pruefen; im parkplatz.log steht das nur einmal je Datei).\"\n  else\n    echo \"KI4KI-ABBRUCH: Alle Dateien dieser Charge sind geparkt oder fehlen - kein Durchgang noetig.\"\n  fi\n  exit 0\nfi\nset +f\n# --- ENDE SCHLEIFENBREMSE ---\n# Massenlauf-Automatik: Liegen viele Dateien im Eingang (Migration,\n# Massenupload), wird die Bildbeschreibung fuer DIESEN Durchgang\n# ausgeschaltet - sonst dauert 1000 Dokumente Wochen statt Tage. Jedes so\n# aufgenommene Dokument kommt in die Vormerkliste\n# <bereich>/bilder-nachholen.txt, damit die Bilder spaeter nachgereicht\n# werden. Schwelle: KI4KI_MASSENLAUF_AB (Standard 6). Niemand schaltet\n# etwas von Hand - die Kette liest dieses Wort weiter unten.\n# Unterordner (Kategorie-Vorgabe) zaehlen mit - sonst gilt ein Massenupload\n# in Ordnern als Normallauf mit Bildbeschreibung fuer jede Datei.\nANZ=$(find /files/dokumente/*/input -type f -not -name \".*\" 2>/dev/null | wc -l | tr -d ' ')\nAB=\"${KI4KI_MASSENLAUF_AB:-6}\"\nif [ \"$ANZ\" -ge \"$AB\" ]; then\n  echo \"MASSENLAUF: $ANZ Dateien im Eingang (Schwelle $AB) - Bildbeschreibung fuer diesen Durchgang aus.\"\nelse\n  echo \"Normallauf: $ANZ Dateien im Eingang (Schwelle $AB).\"\nfi\n"
+      },
+      "name": "Sperre setzen",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        1248
+      ],
+      "id": "5d222b67-4648-46a4-b19b-057a9ac9cc31",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Erst nachsehen, dann ablegen.\n//\n// Frueher wanderte die PDF ins Archiv, sobald der Text extrahiert\n// war - lange bevor feststand, ob sie im Arbeitsbereich ankommt. Zwei\n// Dokumente lagen dadurch im Archiv, ohne im Bestand zu sein. Sie galten\n// als erledigt und waeren nie wieder angefasst worden.\n//\n// Deshalb hier: Was sich nachweisen laesst, geht ins Archiv. Alles andere\n// nach aussortiert - lieber ein Dokument zu viel dort (es faellt auf und\n// laesst sich zurueckschieben) als eines faelschlich im Archiv.\nconst dokumente = $('Code').all().map(i => i.json);\nconst PARKEN_SH = [\n  \"# --- PARKEN ---\",\n  \"# - Ueberschrieben wird nie (mv -n), geloescht auch nicht.\",\n  \"# - Die Zeile im parkplatz.log entsteht NUR nach einem echten Umzug:\",\n  \"#   Zeit | Bereich | Kennung | Grund. KEIN Dateiname - bau/parkplatz-liste.sh\",\n  \"#   ordnet Kennung und Datei auf dem Server wieder zu.\",\n  \"ki4ki_parken() {\",\n  \"  # $1 Quelle, $2 Ziel, $3 parkplatz.log, $4 Bereich, $5 Kennung, $6 Grund\",\n  \"  [ -e \\\"$1\\\" ] || return 1\",\n  \"  z=\\\"$2\\\"\",\n  \"  if [ -e \\\"$z\\\" ]; then\",\n  \"    d=$(dirname \\\"$z\\\")\",\n  \"    b=$(basename \\\"$z\\\")\",\n  \"    case \\\"$b\\\" in\",\n  \"      ?*.*) s=\\\"${b%.*}\\\"; e=\\\".${b##*.}\\\" ;;\",\n  \"      *) s=\\\"$b\\\"; e=\\\"\\\" ;;\",\n  \"    esac\",\n  \"    h=$(echo \\\"$5\\\" | cut -c1-8)\",\n  \"    z=\\\"$d/$s.$h$e\\\"\",\n  \"    i=2\",\n  \"    while [ -e \\\"$z\\\" ]; do\",\n  \"      z=\\\"$d/$s.$h-$i$e\\\"\",\n  \"      i=$((i + 1))\",\n  \"    done\",\n  \"  fi\",\n  \"  mkdir -p \\\"$(dirname \\\"$z\\\")\\\" || return 1\",\n  \"  mv -n \\\"$1\\\" \\\"$z\\\" || return 1\",\n  \"  [ -e \\\"$1\\\" ] && return 1\",\n  \"  echo \\\"[$(date \\\"+%Y-%m-%d %H:%M:%S\\\")] $4 | $5 | $6\\\" >> \\\"$3\\\"\",\n  \"  return 0\",\n  \"}\"\n].join('\\n');\nconst STOERUNG_SH = [\n  \"# --- STOERUNG ---\",\n  \"ki4ki_stoerung() {\",\n  \"  # $1 Kennung (Pfad-Hash), $2 Merkmal (speicher, ergebnis-weg, dienst, zeit, verbindung)\",\n  \"  S=\\\"/files/json/.lauf.stoerung\\\"\",\n  \"  case \\\"$1\\\" in ''|*[!a-z0-9]*) return 1 ;; esac\",\n  \"  m=\\\"$2\\\"\",\n  \"  case \\\"$m\\\" in ''|*[!a-z0-9-]*) m=\\\"unbekannt\\\" ;; esac\",\n  \"  n=0\",\n  \"  if [ -f \\\"$S\\\" ]; then\",\n  \"    n=$(while read -r a b c; do if [ \\\"$a\\\" = \\\"$1\\\" ]; then echo \\\"$b\\\"; break; fi; done < \\\"$S\\\")\",\n  \"  fi\",\n  \"  case \\\"$n\\\" in ''|*[!0-9]*) n=0 ;; esac\",\n  \"  n=$((n + 1))\",\n  \"  {\",\n  \"    if [ -f \\\"$S\\\" ]; then\",\n  \"      while read -r a b c; do\",\n  \"        if [ -n \\\"$a\\\" ] && [ \\\"$a\\\" != \\\"$1\\\" ]; then\",\n  \"          if [ -n \\\"$c\\\" ]; then echo \\\"$a $b $c\\\"; else echo \\\"$a $b\\\"; fi\",\n  \"        fi\",\n  \"      done < \\\"$S\\\"\",\n  \"    fi\",\n  \"    echo \\\"$1 $n $m\\\"\",\n  \"  } > \\\"$S.neu\\\" && mv -f \\\"$S.neu\\\" \\\"$S\\\"\",\n  \"  # Plan Punkt 4: die Pausen-Marke - 'Sperre setzen' wartet danach\",\n  \"  # KI4KI_STOERUNG_PAUSE_MIN (Vorgabe 5) Minuten, bevor es weitergeht.\",\n  \"  : > \\\"/files/json/.lauf.stoerung.pause\\\"\",\n  \"}\",\n  \"# --- ENDE STOERUNG ---\"\n].join('\\n');\n\nconst _geparkteOriginale = new Set(dokumente.filter(d => d.zu_gross === true)\n  .map(d => String(d.unterpfad || '')).filter(Boolean));\n\n// Was meldet der Arbeitsbereich nach dem Einbetten?\nconst angekommen = [];\nfor (const e of $input.all()) {\n  const w = (e.json && e.json.workspace) || {};\n  for (const d of (w.documents || [])) {\n    const s = String(d.docpath || d.filename || d.location || d.name || '');\n    if (s) angekommen.push(s.split('/').pop().toLowerCase());   // nur der Dateiname, kein Ordner\n  }\n}\n\n// Namen auf die Grundform bringen - AnythingLLM schreibt sie um\n// (Leerzeichen zu Bindestrichen, Umlaute ohne Punkte, Klammern weg).\nconst grund = (s) => String(s)\n  .normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/ß/g, 'ss')\n  .replace(/[^A-Za-z0-9]+/g, '-')\n  .replace(/^-+|-+$/g, '')\n  .toLowerCase();\n\nconst kern = g => g.replace(/-md-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-json$/, '').replace(/-(md|pdf|docx?|xlsx?|pptx?)$/, '');\nconst gefunden = angekommen.map(g => kern(grund(g)));\nconst zeit = $now.toFormat('yyyy-LL-dd HH:mm:ss');\n\n// Massenlauf-Automatik: ohne Bildbeschreibung aufgenommen? Dann in die\n// Vormerkliste <bereich>/bilder-nachholen.txt - die Bilder werden spaeter\n// nachgereicht, das Dokument ist aber ab jetzt durchsuchbar und belegbar.\nlet massenlauf = false;\ntry {\n  massenlauf = /MASSENLAUF/.test(String($('Sperre setzen').first().json.stdout || ''));\n} catch (e) { massenlauf = false; }\n\n// VERLUST-WAECHTER: Was in diesem Durchgang klassifiziert wurde, aber hier\n// nicht mehr ankommt, ist in der Kette verloren gegangen. Das gehoert ins\n// Protokoll - sonst bleibt es stumm in input/ liegen, wird beim naechsten\n// Durchgang erneut verarbeitet und irgendwann kommentarlos aussortiert.\nlet verloren = [];\ntry {\n  const alle = $('Dateien klassifizieren').all().map(i => String((i.json && i.json.fileName) || ''));\n  const da = new Set(dokumente.map(d => String(d.filename || '')));\n  verloren = alle.filter(n => n && !da.has(n));\n} catch (e) { verloren = []; }\nconst dq = s => '\"' + String(s).replace(/[\\\\\"$`]/g, m => '\\\\' + m) + '\"';\nconst verlustEintrag = (verloren.length && dokumente.length && dokumente[0].aussortiert_log)\n  ? [{ json: {\n      datei: verloren.join(', '), bereich: dokumente[0].bereich,\n      angekommen: false, ziel: 'input (verblieben)', massenlauf,\n      befehl: verloren.map(n =>\n        `printf '%s\\\\n' ${dq(`[${zeit}] ${n} | in diesem Durchgang nicht bis zur Ablage gekommen (Kette unterbrochen) - bleibt in input/, naechster Durchgang versucht es erneut`)} >> ${dq(dokumente[0].aussortiert_log)}`\n      ).join(' && '),\n    }}]\n  : [];\n\n// Ein leeres Ergebnis ist KEIN Erfolg, auch wenn der Name im\n//    Arbeitsbereich auftaucht.\nconst MINDESTZEICHEN = Number(dokumente[0] && dokumente[0].mindestzeichen) || 20;\n\nconst VORGESEHEN_TEXT = String((dokumente[0] && dokumente[0].vorgesehen_liste) || '');\n\nconst abgelegt = dokumente.map((d) => {\n  if (d.zurueckgestellt === true) {\n    return { json: {\n      datei: d.filename, bereich: d.bereich, angekommen: false,\n      ziel: 'input (zurueckgestellt, Textbudget)',\n      nur_beleg: d.nur_beleg === true, traeger: d.traeger || '',\n      zeichen: Number(d.text_length || 0), leer: false,\n      massenlauf, bilder_nachholen: false, befehl: '',\n    } };\n  }\n  if (d.voruebergehend === true && d.source_path && /^[a-z0-9]+$/.test(String(d.kennung || ''))) {\n    const _merkmal = String(d.fehler_merkmal || '').replace(/[^a-z0-9-]/g, '') || 'unbekannt';\n    return { json: {\n      datei: d.filename, bereich: d.bereich, angekommen: false,\n      ziel: 'input (Texterkennung voruebergehend gestoert - wird wiederholt)',\n      nur_beleg: false, traeger: '', zeichen: 0, leer: false,\n      massenlauf, bilder_nachholen: false, stoerung: true, merkmal: _merkmal,\n      befehl: 'ki4ki_stoerung ' + d.kennung + ' ' + _merkmal,\n    } };\n  }\n  const laenge = Number(d.text_length || 0);\n  const leer = d.leer === true;\n  const endung = String(d.endung || '');\n  const korrespondenz = d.korrespondenz === true;\n  const nicht_vorgesehen = d.nicht_vorgesehen === true;\n  // Die Positivliste kam im Baustein \"Code\" nicht an. Dann ist\n  //   nicht_vorgesehen zwar gesetzt (fail-closed), aber die Endung ist\n  //   nicht der Grund - der gehoert zuerst ins Protokoll.\n  const listen_fehlen = d.listen_fehlen === true;\n  const zu_gross = d.zu_gross === true;\n  const paar_geparkt = d.nur_beleg === true && _geparkteOriginale.has(String(d.traeger || ''));\n  const parken = (zu_gross || paar_geparkt) && !!d.parkplatz_path;\n  const abdruck = String(d.abdruck || '');\n  // Die BELEGQUELLE wird nicht im Arbeitsbereich gesucht. Unter ihrem\n  //   Abdruck steht das Office-Original - und das kann aus einem frueheren\n  //   Durchgang stammen und in dieser Antwort gar nicht vorkommen. Sie\n  //   gehoert trotzdem ins Archiv: dort ist sie die Seitenquelle, auf die\n  //   die Belege des Originals springen.\n  const drin = !parken && (d.nur_beleg === true\n    ? !!abdruck\n    : (!leer && !korrespondenz && !nicht_vorgesehen\n       && !!abdruck && gefunden.some(g => g.includes(abdruck))));\n  const quelle = d.source_path;\n  const ziel = parken ? d.parkplatz_path : (drin ? d.archiv_path : d.aussortiert_path);\n  const begruendung = listen_fehlen\n    ? `Positivliste nicht angekommen - der Baustein \"Code\" bekam aus ` +\n      `\"Nur ein Bereich je Durchgang\" keine Liste der vorgesehenen ` +\n      `Formate. Ohne sie laesst sich nicht entscheiden, was ein Dokument ` +\n      `ist; dieser Durchgang laedt deshalb NICHTS hoch - auch kein ` +\n      `vorgesehenes Format. Nach aussortiert/ verschoben, nicht ins ` +\n      `Archiv. Das ist KEIN Befund ueber diese Datei, sondern ein Fehler ` +\n      `in der Kette: Pruefen, ob der Baustein noch so heisst und seine ` +\n      `Liste VORGESEHEN ausgibt. Danach die Datei aus aussortiert/ zurueck ` +\n      `nach input/ legen - von dort bekommt sie denselben Schluessel wie ` +\n      `vorher`\n    : korrespondenz\n    ? `Korrespondenz (.${endung}) - wird derzeit nicht aufgenommen. Eine ` +\n      `E-Mail ist keine Fachunterlage; solange die Anlage die ART eines ` +\n      `Dokuments nicht kennt, wuerde sie interne Post auf Fachfragen ` +\n      `zitieren. Bleibt hier liegen und kann spaeter mit demselben ` +\n      `Schluessel nachgeholt werden`\n    : nicht_vorgesehen\n    ? `Format nicht vorgesehen (.${endung || 'ohne Endung'}) - nur ` +\n      `${VORGESEHEN_TEXT} werden aufgenommen. Bilder, Archive, ` +\n      `CAD- und Messgeraetedateien liefern keinen belegbaren Text. ` +\n      `Bleibt hier liegen; soll das Format dazu, wird es in VORGESEHEN ` +\n      `eingetragen und die Datei kommt mit demselben Schluessel zurueck`\n    : d.fehler\n    ? `Textextraktion gescheitert - ${String(d.fehler).replace(/[$\\`\\\\\"]/g, \"'\").slice(0, 300)}. ` +\n      `PDF pruefen (Schutz? beschaedigt? nur Bilder?) - notfalls neu drucken/als PDF exportieren und erneut hochladen`\n    : leer\n      ? `kein Text gewonnen (${laenge} Zeichen, Mindestmass ${MINDESTZEICHEN}) - ` +\n        `Datei pruefen: leer? beschaedigt? reines Bild ohne Texterkennung? ` +\n        `Nicht ins Archiv, weil ein leeres Dokument im Bestand weder auffindbar ` +\n        `noch belegbar ist und dennoch als aufgenommen gaelte`\n      : !abdruck\n        ? `kein Schluessel vergeben - ohne ihn ist das Dokument im Bestand ` +\n          `nicht wiederzufinden. Nicht ins Archiv.`\n        : `im Arbeitsbereich nicht wiedergefunden - Aufnahme unvollstaendig`;\n  const zeile = drin ? '' : `[${zeit}] ${d.filename} | ${begruendung}`;\n  if (!d.source_path) {\n    return { json: { datei: d.filename || '?', bereich: d.bereich || '', angekommen: false,\n                     ziel: 'unbekannt (ohne Quellpfad)', nur_beleg: false, traeger: '',\n                     zeichen: 0, leer: false, massenlauf, bilder_nachholen: false, befehl: '' } };\n  }\n\n  // Der Befehl legt die Datei ab und schreibt bei Misserfolg die\n  // Begruendung daneben. \"-n\": eine vorhandene Datei am Ziel wird nicht\n  // ueberschrieben.\n  // d.vormerk_path, NICHT dirname(dirname(ziel)). Das traf den Bereich nur\n  //   bei einer FLACH abgelegten Datei; bei <bereich>/archiv/A/B/x.pdf kam\n  //   <bereich>/archiv/A heraus. So entstand je Ordnerebene eine eigene\n  //   bilder-nachholen.txt, und pruef_proxy.py:559 - das einzige, was die\n  //   Liste liest und aufraeumt - kennt nur <bereich>/bilder-nachholen.txt.\n  // Eine Belegquelle wird NIE vorgemerkt: Ihre Bilder gehoeren dem\n  //   Original, und nachgereicht wird an dessen Eintrag.\n  const vormerken = (drin && !d.nur_beleg && (massenlauf || d.ohne_bilder))\n    ? ` && printf '%s\\\\n' ${dq(d.filename)} >> ${dq(d.vormerk_path)}`\n    : '';\n  // Die Belegquelle darf eine schon abgelegte PDF NICHT ueberschreiben.\n  //   Liegt am Ziel bereits die aus dem Original gewandelte PDF, ist GENAU\n  //   DIE die richtige: Aus ihr stammt der Text und damit die Seitenzahlen im\n  //   Katalog. Die mitgelieferte PDF geht dann nach aussortiert - mit Grund,\n  //   statt in input/ liegenzubleiben und jeden Durchgang erneut aufgegriffen\n  //   zu werden (mv -n meldet keinen Fehler, wenn es nichts tut - deshalb\n  //   wird auf die QUELLE geprueft, nicht auf den Rueckgabewert).\n  const belegzeile = `[${zeit}] ${d.filename} | mitgelieferte PDF neben ` +\n    `dem Office-Original ${d.traeger || ''} - am Ablageort liegt bereits die ` +\n    `aus dem Original gewandelte PDF, und aus IHR stammen Text und ` +\n    `Seitenzahlen im Katalog. Kein eigenes Dokument, kein eigener Eintrag`;\n  // Im parkplatz.log steht KEIN Dateiname (Kundennamen) - nur Zeit,\n  //   Bereich, Kennung, Grund. ki4ki_parken findet einen freien Namen.\n  const parkgrund = zu_gross\n    ? `Groesse: umgewandelter Text zu gross (` +\n      `${(Number(d.text_byte || 0) / 1048576).toFixed(1)} MB, Grenze ` +\n      `${d.grenze_mb || '?'} MB, KI4KI_MAX_TEXT_MB) - nicht hochgeladen, ` +\n      `hierher gelegt. Zurueck nach input/, wenn die Grenze hoeher steht`\n    : `Groesse: Seitenquelle (PDF) eines Office-Originals, dessen ` +\n      `umgewandelter Text zu gross war - mit ihm hierher gelegt. Beide ` +\n      `zusammen zurueck nach input/`;\n  const parkaufruf = (grund) => `ki4ki_parken ${dq(quelle)} ${dq(d.parkplatz_path)} ` +\n    `${dq(d.parkplatz_log)} ${dq(d.bereich || '')} ${String(d.kennung || 'ohne-kennung').replace(/[^a-z0-9-]/g, '')} ${dq(grund)}`;\n  //   - Original im Archiv          -> Seitenquelle ins Archiv (wie bisher)\n  //   - Original nicht mehr im Eingang (liegt im Parkplatz) -> mit parken\n  //   - Original noch im Eingang    -> liegen lassen, sie kommt mit ihm\n  const belegArchiv = `mkdir -p \"$(dirname ${dq(ziel)})\" && mv -n ${dq(quelle)} ${dq(ziel)} ; ` +\n      `if [ -e ${dq(quelle)} ]; then mkdir -p \"$(dirname ${dq(d.aussortiert_path)})\" && ` +\n      `printf '%s\\n' ${dq(belegzeile)} >> ${dq(d.aussortiert_log)} && ` +\n      `mv -f ${dq(quelle)} ${dq(d.aussortiert_path)} ; fi`;\n  const belegAussortiert = `mkdir -p \"$(dirname ${dq(d.aussortiert_path)})\" && ` +\n      `printf '%s\\n' ${dq(`[${zeit}] ${d.filename} | Original aussortiert - diese PDF ist ` +\n        `die Seitenquelle eines aussortierten Office-Originals. Allein ist sie ein eigenes ` +\n        `Dokument: einzeln nach input/ zuruecklegen, oder zusammen mit dem Original, wenn ` +\n        `es zurueck soll`)} >> ${dq(d.aussortiert_log)} && ` +\n      `mv -n ${dq(quelle)} ${dq(d.aussortiert_path)}`;\n  const belegBefehl = (d.traeger_archiv && d.traeger_eingang && d.parkplatz_path)\n    ? `if [ -e ${dq(d.traeger_archiv)} ]; then ${belegArchiv} ; ` +\n      (d.traeger_aussortiert\n        ? `elif [ -e ${dq(d.traeger_aussortiert)} ]; then ${belegAussortiert} ; ` : '') +\n      `elif [ ! -e ${dq(d.traeger_eingang)} ]; then ` +\n      parkaufruf('Seitenquelle (PDF): Original liegt im Parkplatz (nicht im Archiv) - ' +\n                 'mit ihm hierher gelegt, nie allein ins Archiv. ' +\n                 'Beide zusammen zurueck nach input/') + ` ; fi`\n    : belegArchiv;\n  const befehl = parken\n    ? parkaufruf(parkgrund)\n    : d.nur_beleg\n    ? belegBefehl\n    : drin\n    ? `mkdir -p \"$(dirname ${dq(ziel)})\" && mv -n ${dq(quelle)} ${dq(ziel)}${vormerken}`\n    : `mkdir -p \"$(dirname ${dq(ziel)})\" && ` +\n      `printf '%s\\n' ${dq(zeile)} >> ${dq(d.aussortiert_log)} && ` +\n      `mv -n ${dq(quelle)} ${dq(ziel)}`;\n\n  return { json: {\n    datei: d.filename, bereich: d.bereich,\n    angekommen: drin,\n    ziel: parken ? 'parkplatz'\n                 : (d.nur_beleg\n                    ? ((d.traeger_archiv && d.traeger_eingang)\n                       ? 'Belegquelle/Seitenquelle: Ziel wird beim Ablegen entschieden (Archiv nur mit Original)'\n                       : 'archiv (Belegquelle, nicht hochgeladen)')\n                                : (drin ? 'archiv' : 'aussortiert')),\n    nur_beleg: d.nur_beleg === true, traeger: d.traeger || '',\n    zeichen: laenge, leer,\n    massenlauf, bilder_nachholen: drin && (massenlauf || d.ohne_bilder),\n    befehl,\n  }};\n});\nconst alle = abgelegt.concat(verlustEintrag);\nconst _geparktText = abgelegt.filter(x => x.json.ziel === 'parkplatz').length;\nif (_geparktText) {\n  console.log('[Groesse] ' + _geparktText + ' Datei(en) mit zu grossem ' +\n              'umgewandeltem Text (KI4KI_MAX_TEXT_MB) in den Parkplatz gelegt.');\n}\nconst _zurueckgestellt = abgelegt.filter(x => /zurueckgestellt/.test(x.json.ziel)).length;\nconst _stoerung = abgelegt.filter(x => x.json.stoerung === true);\nif (_stoerung.length) {\n  const _je = {};\n  for (const x of _stoerung) _je[x.json.merkmal] = (_je[x.json.merkmal] || 0) + 1;\n  console.log('[Stoerung] ' + _stoerung.length + ' Datei(en): Texterkennung voruebergehend ' +\n              'gestoert (' + Object.keys(_je).map(k => k + ' ' + _je[k]).join(', ') + ') - sie ' +\n              'bleiben in input/ und kommen im naechsten Durchgang wieder; ab ' +\n              'KI4KI_MAX_VERSUCHE Fehlversuchen gehen sie in den Parkplatz. Nichts aussortiert.');\n}\nif (_zurueckgestellt) {\n  console.log('[Groesse] ' + _zurueckgestellt + ' Datei(en) bleiben wegen des ' +\n              'Textbudgets in input/ (KI4KI_MAX_PAKET_TEXT_MB).');\n}\nconst _vermerkWeg = 'if [ -f \"/files/json/.lauf.paket\" ]; then ' +\n  'mv -f \"/files/json/.lauf.paket\" \"/files/json/.lauf.paket.fertig\"; fi';\nlet _codeFehler = false;\ntry { _codeFehler = $('Code').all().some(i => i && i.json && i.json.error); } catch (e) { _codeFehler = true; }\nconst _vollstaendig = dokumente.length > 0 && !_codeFehler && !verloren.length\n  && dokumente.every(d => d && d.source_path && d.filename);\nconst _reihe = alle.filter(x => !x.json.nur_beleg).concat(alle.filter(x => x.json.nur_beleg));\nreturn [{ json: {\n  anzahl: alle.length,\n  leer_aussortiert: abgelegt.filter(x => x.json.leer).length,\n  dokumente: alle.map(x => ({ datei: x.json.datei, ziel: x.json.ziel, angekommen: x.json.angekommen })),\n  massenlauf,\n  befehl: PARKEN_SH + '\\n'\n          + (_stoerung.length ? STOERUNG_SH + '\\n' : '')\n          + (_reihe.map(x => x.json.befehl).filter(Boolean).join(' ; ') || 'true')\n          + (_vollstaendig ? ' ; : KI4KI-ABHAKEN ; ' + _vermerkWeg : ''),\n}}];\n"
+      },
+      "name": "Ablage entscheiden",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        320
+      ],
+      "id": "c863d18e-343b-483e-9ef8-fdc23b6e44ec",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "command": "={{ (() => { const b = String($json.befehl || ''); const i = b.lastIndexOf(' ; : KI4KI-ABHAKEN ; '); if (i < 0) return b; let ok = false; try { const c = $('Code').all().filter(x => x && x.json && x.json.hochladen === true).length; const u = $('Nur Dokumente hochladen').all().filter(x => x && x.json && Number.isInteger(x.json.roh_index)); ok = u.length === c && u.every(x => typeof x.json.parsed_text === 'string'); } catch (e) { ok = false; } return ok ? b : b.slice(0, i); })() }}"
+      },
+      "name": "Ablegen",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1216,
+        320
+      ],
+      "id": "2dd0552d-0c34-4fb4-b553-299727231c2a",
+      "onError": "continueRegularOutput",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "command": "=rmdir \"/files/json/.lauf.sperre\" 2>/dev/null; echo \"Sperre frei.\""
+      },
+      "name": "Sperre freigeben",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1424,
+        320
+      ],
+      "id": "82fb7566-493f-45e7-8a22-4310fa10e5a0",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ein Durchgang, ein Arbeitsbereich - und nichts doppelt.\n//\n// ZWEI Aufgaben, weil beide dieselbe Dateiliste brauchen:\n//\n// 1. Nur EIN Bereich je Durchgang. Geholt wird aus allen Bereichen\n//    zugleich (*/input/*), beim Hochladen kann aber nur ein Ablageordner\n//    gewinnen - sonst landen die Unterlagen des einen im anderen.\n//\n// 2. Nichts, was schon im Bestand liegt. Der Ablauf verschiebt die PDF\n//    erst am Ende ins Archiv; bricht er vorher ab, liegt sie weiter in\n//    input und wuerde erneut hochgeladen. So entstanden schon einmal mehrere\n//    Fassungen desselben Dokuments.\nconst alle = $input.all();\nif (!alle.length) return [];\n\n//   N8N_DEFAULT_BINARY_DATA_MODE=filesystem landet alles Gelesene je\n//   Ausfuehrung auf der Platte - 116,8 GB in 8.355 Ausfuehrungsordnern,\n//   danach ENOSPC und stundenlang \"0 zu verarbeiten\" bei vollem Eingang.\n//\n// Jetzt kommt die Liste aus \"Dateiliste einlesen\" (find, nur Namen) und\n//   steht im json. Gelesen wird erst HINTER der Sperre, und nur die Charge.\n//   Dieser Baustein braucht dafuer weiterhin ALLE Namen - Bereichswahl und\n//   Wegraeum-Befehl haengen daran -, aber eben nur die Namen.\nconst angabe = (item) => {\n  const b = (item && item.binary && item.binary.data) || null;\n  if (b && (b.fileName || b.directory)) return b;\n  return (item && item.json) || {};\n};\nconst bereichVon = (item) => {\n  const b = angabe(item);\n  const teile = String(b.directory || '').split('/').filter(Boolean);\n  const iInput = teile.lastIndexOf('input');\n  return iInput > 0 ? teile[iInput - 1] : (teile[teile.length - 2] || '');\n};\nconst nameVon = (item) => String(angabe(item).fileName || '');\n\n// Zwei Schranken VOR der Wandlung:\n//   - KI4KI_MAX_DATEI_MB (Vorgabe 40): groessere Dateien werden nicht\n//     gewandelt, sondern in den PARKPLATZ des Bereichs gelegt (gleicher\n//     Unterpfad wie unter input/). Den liest die Aufnahme nie; ein Mensch\n//     schiebt sie zurueck, wenn die Schranke hoeher steht.\nconst _MB = 1024 * 1024;\nconst _groesseMeldungen = [];\nconst zahlAusEnv = (name, vorgabe) => {\n  // Alles, was keine Zahl ueber 0 ist (leer, Buchstaben, 0), faellt auf die\n  // Vorgabe zurueck - eine 0 wuerde sonst JEDE Datei parken.\n  try {\n    const n = Number($env[name]);\n    if (isFinite(n) && n > 0) return n;\n  } catch (e) { /* ohne $env: Vorgabe */ }\n  return vorgabe;\n};\nconst MAX_DATEI_MB = zahlAusEnv('KI4KI_MAX_DATEI_MB', 40);\nconst MAX_PAKET_MB = zahlAusEnv('KI4KI_MAX_PAKET_MB', 150);\nconst groesseVon = (item) => {\n  const g = item && item.json && item.json.groesse;\n  return (typeof g === 'number' && isFinite(g) && g >= 0) ? g : null;\n};\nconst zuGross = (item) => {\n  const g = groesseVon(item);\n  return g !== null && g > MAX_DATEI_MB * _MB;\n};\n// KENNUNG einer Datei fuer die Schleifenbremse in \"Sperre setzen\" - ein\n//   Pfad-Hash aus a-z0-9, damit im Vermerk /files/json/.lauf.paket KEIN\n//   Dateiname steht. Kein SHA-256 noetig: Er wird nur mit sich selbst\n//   verglichen, nie mit dem Bestand (dafuer gibt es den Abdruck).\nconst kennungVon = (pfad) => {\n  let h = 2166136261 >>> 0, g = 5381 >>> 0;\n  for (const c of String(pfad)) {\n    h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;\n    g = (Math.imul(g, 33) + c.codePointAt(0)) >>> 0;\n  }\n  return h.toString(36).padStart(7, '0') + g.toString(36).padStart(7, '0');\n};\n// Dieselbe Rechnung wie kennungVon(parkOrt(item).quelle) weiter unten.\nconst kennungDerDatei = (item) => kennungVon('/' + String(angabe(item).directory || '')\n  .split('/').filter(Boolean).join('/') + '/' + nameVon(item));\n\nconst OFFICE_ORIGINAL = ['.docx', '.doc', '.odt', '.rtf',\n                         '.pptx', '.ppt', '.odp'];\nconst ordnerVon = (item) => String(angabe(item).directory || '');\nconst stammVon = (item) => {\n  const n = nameVon(item);\n  const i = n.lastIndexOf('.');\n  return ordnerVon(item) + '\\u0000' + (i > 0 ? n.slice(0, i) : n).toLowerCase();\n};\nconst istOffice = (item) => {\n  const n = nameVon(item);\n  const i = n.lastIndexOf('.');\n  return i > 0 && OFFICE_ORIGINAL.indexOf(n.slice(i).toLowerCase()) !== -1;\n};\nconst istPdf = (item) => nameVon(item).toLowerCase().endsWith('.pdf');\nconst _originale = new Map();\nconst _pdfs = new Map();\nfor (const item of alle) {\n  if (istOffice(item)) _originale.set(stammVon(item), item);\n  else if (istPdf(item)) _pdfs.set(stammVon(item), item);\n}\n// Die Seitenquelle eines Originals - und das Original einer PDF.\n// Vergleich ueber den PFAD, nicht ueber das Objekt: Die Charge traegt fuer\n// eine Belegquelle ein NEUES Element (mit Marke), nicht das aus der Liste.\nconst pfadVon = (item) => ordnerVon(item) + '/' + nameVon(item);\nconst pdfZu = (item) => (istOffice(item) ? (_pdfs.get(stammVon(item)) || null) : null);\nconst originalZu = (item) => (istPdf(item) ? (_originale.get(stammVon(item)) || null) : null);\n\nconst VERDACHT = (() => {\n  for (const i of alle) {\n    const v = i && i.json && i.json.verdacht;\n    if (v && typeof v === 'object' && !Array.isArray(v)) return v;\n  }\n  return {};\n})();\nconst STOERUNG = (() => {\n  for (const i of alle) {\n    const s = i && i.json && i.json.stoerung;\n    if (s && typeof s === 'object' && !Array.isArray(s)) return s;\n  }\n  return {};\n})();\n// Gewaehlt wird die EINHEIT: Steht eine PDF unter Verdacht, deren Original\n//   im Eingang liegt, kommt das Original (mit ihr) dran - nie die PDF allein.\nconst verdaechtige = (abfall) => {\n  const kopf = new Map();\n  alle.forEach((item, stelle) => {\n    const k = kennungDerDatei(item);\n    if (!Object.prototype.hasOwnProperty.call(VERDACHT, k)) return;\n    const haupt = originalZu(item) || item;\n    if (abfall(nameVon(haupt)) || zuGross(haupt)) return;\n    const z = Number(VERDACHT[k]) || 0;\n    const alt = kopf.get(haupt);\n    if (!alt) kopf.set(haupt, { haupt, stelle, z });\n    else { alt.z = Math.max(alt.z, z); alt.stelle = Math.min(alt.stelle, stelle); }\n  });\n  return Array.from(kopf.values())\n    .sort((a, b) => (b.z - a.z) || (a.stelle - b.stelle))\n    .map(x => x.haupt);\n};\n\n\n// Was liegt schon im Bestand? Gesammelt werden die ABDRUECKE.\nconst ABDRUCK_LAENGE = 10;\nconst bekannt = new Set();\ntry {\n  const antwort = $('Bestand abfragen').first().json;\n  const ordner = (antwort.localFiles && antwort.localFiles.items) || [];\n  for (const o of ordner) {\n    for (const d of (o.items || [])) {\n      const nur = String(d.name || '')\n        .replace(/\\.json$/i, '')\n        .replace(/-?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i, '')\n        .replace(/\\.md$/i, '')\n        .replace(/[^A-Za-z0-9]/g, '')\n        .toLowerCase();\n      if (nur.length >= ABDRUCK_LAENGE) bekannt.add(nur.slice(-ABDRUCK_LAENGE));\n    }\n  }\n} catch (e) {\n  // Ohne Bestandsliste NICHT einfach weitermachen: Dann wuerde jedes\n  // Dokument erneut hochgeladen, und die Dubletten waeren zurueck.\n  throw new Error('Bestand nicht abfragbar - Durchgang abgebrochen, damit ' +\n                  'nichts doppelt aufgenommen wird.');\n}\n\n// 3. Was gar kein Dokument ist, faellt hier raus.\nconst NICHTDOKUMENT = (n) => {\n  const b = String(n);\n  if (b.startsWith('~$')) return 'Office-Sperrdatei';\n  if (b.startsWith('._')) return 'macOS-Metadatei';          // AppleDouble\n  if (b === '.DS_Store' || b === 'Thumbs.db') return 'Ordner-Merkdatei';\n  if (b === 'desktop.ini' || b === '.localized') return 'System-Merkdatei';\n  if (b.startsWith('.')) return 'versteckte Datei';\n  if (['bereich.json', 'metadaten.json', 'rolle.json', 'prompt.md',\n       'kategorien.txt', 'bilder-nachholen.txt', 'aussortiert.log',\n       'loeschen.log', 'claim.log', 'parkplatz.log'].indexOf(b) >= 0)\n    return 'Buchhaltung der Anlage';\n  return '';\n};\n\n// Bis heute siebte dieser Baustein nur nach NICHTDOKUMENT, Bestand und\n//   fremdem Bereich. Eine Datei mit nicht vorgesehener Endung (jpg, tif,\n//   asc, tsx ...) fiel durch alle drei Siebe und wurde erst viel spaeter in\n//   \"Ablage entscheiden\" weggeraeumt - HINTER dem Upload. Besteht eine\n//   Charge nur aus solchen Dateien, liefert \"Nur Dokumente hochladen\" ein\n//   leeres [], die Schleife laeuft nicht an, \"Ablage entscheiden\" und\n//   \"Sperre freigeben\" laufen nie - die Sperre bleibt bis zum\n//   120-Minuten-Notnagel liegen, und danach wiederholt sich dieselbe Charge\n//   identisch. Nachgerechnet an der echten Dateiliste (6.546 Zeilen,\n//   Chargen zu 25 in readdir-Reihenfolge): 85 von 247 Durchgaengen (34 %)\n//   enthalten kein einziges hochladbares Dokument, der erste schon als\n//   Nr. 3 - ein Ordner mit 25x .jpeg, einer mit zwei vollen Chargen zu\n//   25x .jpg, einer mit 13x .asc und 12x .tsx. Dieselbe Falle, die fuer\n//   NICHTDOKUMENT heute morgen geschlossen wurde, nur eine Tuer weiter.\n//\n// EINE QUELLE. Die Liste stand bis heute im Baustein \"Code\" und wurde\n//   von dort als Text an \"Ablage entscheiden\" weitergereicht. Gebraucht\n//   wird sie jetzt, BEVOR \"Code\" ueberhaupt laeuft - also zieht sie hierher,\n//   in denselben Baustein, der schon NICHTDOKUMENT besitzt und den\n//   Wegraeum-Befehl baut. \"Code\" liest sie ueber\n//   $('Nur ein Bereich je Durchgang').first() und reicht sie wie bisher als\n//   vorgesehen_liste weiter. Eine zweite Fassung nachzubauen waere genau\n//   der Fehler, vor dem der Kommentar an NICHTDOKUMENT warnt.\n//\n//   Gemessen am KAP-Bestand gehen 386 Dateien in Formaten, die niemand\n//   vorgesehen hat, ungefragt an Tika (72x .001, 34x .tra, 33x .tsx,\n//   32x .inf, 9x .sav ...). Aus einer Binaerdatei kommt fast immer\n//   irgendein Zeichensalat - und der landete als \"Dokument\" im Bestand.\n//   Fail-closed: Was nicht auf der Liste steht, wird aussortiert MIT\n//   Begruendung. Verloren geht nichts - aussortiert/ spiegelt die\n//   Unterordner, und der Schluessel ist auf jeder Stufe derselbe.\nconst VORGESEHEN = ['pdf', 'doc', 'docx', 'odt', 'rtf',\n                    'ppt', 'pptx', 'odp',\n                    'xls', 'xlsx', 'xlsm',\n                    'csv', 'txt', 'md', 'html', 'htm'];\n\nconst KORRESPONDENZ = ['msg', 'eml'];\n\n// Die Endung aus dem Dateinamen - derselbe Name, den auch der\n// Schluessel-Dienst sieht, und dieselbe Rechnung wie im Baustein \"Code\".\nconst ENDUNG = (n) => {\n  const t = String(n).split('.');\n  return t.length > 1 ? t.pop().toLowerCase() : '';\n};\nconst NICHT_VORGESEHEN = (n) => {\n  const e = ENDUNG(n);\n  if (KORRESPONDENZ.indexOf(e) !== -1) return '';\n  if (VORGESEHEN.indexOf(e) !== -1) return '';\n  return 'Format nicht vorgesehen (.' + (e || 'ohne Endung') + ')';\n};\n\n// Was den Eingang verlassen muss, bevor die Sperre faellt - beides\n// zusammen. Die Reihenfolge entscheidet ueber den GRUND im Protokoll:\n// eine 'Thumbs.db' ist eine Merkdatei, nicht \"Endung .db nicht vorgesehen\".\nconst ABFALL = (n) => NICHTDOKUMENT(n) || NICHT_VORGESEHEN(n);\n\n\nconst ersterBereich = bereichVon(verdaechtige(ABFALL)[0] || alle.find(i => !ABFALL(nameVon(i)) && !zuGross(i)) || alle[0]);\nconst VERDAECHTIGE = verdaechtige(ABFALL);\nconst EINZEL = VERDAECHTIGE[0] || null;\n// Im Einzeldurchgang faehrt die Seitenquelle des Originals mit.\nconst EINZEL_PDF = EINZEL ? pdfZu(EINZEL) : null;\nif (EINZEL) {\n  _groesseMeldungen.push(`[Abbruch] Einzeldurchgang: 1 Datei aus einem ` +\n    `abgebrochenen Durchgang wird allein versucht, ${VERDAECHTIGE.length - 1} ` +\n    `weitere stehen unter Verdacht und kommen danach einzeln dran.`);\n}\n\n//   Hier wird sie nur MARKIERT, nicht aussortiert: Wer sie wegwirft, laesst\n//   sie in input/ liegen, und die Claim-Garantie schiebt sie nach 180 Minuten\n//   nach aussortiert - nachdem sie 180 Durchgaenge lang jede Minute erneut\n//   durch Docling gelaufen ist. Die Marke steuert stattdessen den billigen\n//   Weg durch Ablaufplan 2 (Tika statt Docling).\nconst _nachbarn = new Set();\nfor (const item of alle) {\n  const n = nameVon(item);\n  const i = n.lastIndexOf('.');\n  if (i > 0 && OFFICE_ORIGINAL.indexOf(n.slice(i).toLowerCase()) !== -1) {\n    _nachbarn.add(ordnerVon(item) + '\\u0000' + n.slice(0, i).toLowerCase());\n  }\n}\nconst istBelegquelle = (item) => {\n  const n = nameVon(item);\n  if (!n.toLowerCase().endsWith('.pdf')) return false;\n  return _nachbarn.has(ordnerVon(item) + '\\u0000' + n.slice(0, -4).toLowerCase());\n};\n\n// Bis heute stand an dieser Stelle nur `continue`: erkannt, uebersprungen,\n//   liegen gelassen. Gemessen am laufenden System: vier 'bilder-nachholen.txt'\n//   lagen ELF TAGE im Eingang eines Bereichs, wurden in jedem Durchgang\n//   richtig als Nicht-Dokument erkannt und in jedem Durchgang liegen\n//   gelassen - rund 3.000 Leerlaeufe.\n//\n// WARUM NICHT DEN WEG DER BELEGQUELLE ueber \"Ablage entscheiden\"?\n//   Weil die Belegquelle mitfaehrt: Neben ihr liegt immer ihr\n//   Office-Original, der Durchgang hat also IMMER etwas hochzuladen, und\n//   damit laeuft die Schleife, laeuft \"Ablage entscheiden\", laeuft\n//   \"Sperre freigeben\". Ein Eingang aus lauter Nicht-Dokumenten hat das\n//   nicht: \"Nur Dokumente hochladen\" gaebe eine leere Liste zurueck, und\n//   ein Baustein mit leerem Eingang wird gar nicht erst ausgefuehrt. Dann\n//   legt niemand etwas ab UND die Sperre bliebe bis zum\n//   120-Minuten-Notnagel liegen - dieselbe Dichtmachung, gegen die\n//   \"Sperre setzen\" schon seine Leerlauf-Pruefung bekommen hat. Der\n//   fertige Befehl entsteht deshalb HIER und wird von \"Sperre setzen\"\n//   ausgefuehrt: vor der Sperre, vor der Unterkette, vor jedem Upload.\n//   Damit ist die Datei nicht gewandelt, nicht hochgeladen, nicht\n//   eingebettet und steht in keinem Katalog.\n//\n// WAS ein Nicht-Dokument ist, bleibt oben in NICHTDOKUMENT. Hier\n//   entsteht nur der Befehl. Eine zweite Fassung der Namensliste in der\n//   Shell waere genau der Fehler, vor dem der Kommentar dort warnt.\n\n// Shell-sicher in doppelten Anfuehrungszeichen: nur \\ \" $ ` sind darin\n// besonders (dieselbe Rechnung wie in \"Ablage entscheiden\").\nconst dq = s => '\"' + String(s).replace(/[\\\\\"$`]/g, m => '\\\\' + m) + '\"';\nconst zeit = $now.toFormat('yyyy-LL-dd HH:mm:ss');\n\nconst ablageOrt = (item) => {\n  const name = nameVon(item);\n  const teile = String(ordnerVon(item)).split('/').filter(Boolean);\n  const i = teile.lastIndexOf('input');\n  // Ohne 'input' im Pfad gibt es keinen sicheren Zielort. Dann lieber\n  // liegen lassen und zaehlen, als irgendwohin verschieben (fail-closed) -\n  // der Parkplatz ist Kundenbestand und wird nie angefasst.\n  if (i < 1 || !name) return null;\n  const wurzel = '/' + teile.slice(0, i).join('/');\n  const unter = teile.slice(i + 1).concat([name]).join('/');\n  return {\n    quelle: '/' + teile.join('/') + '/' + name,\n    // Der Unterordner bleibt erhalten - sonst stossen zwei gleichnamige\n    // Merkdateien aus zwei Kundenordnern aufeinander.\n    ziel: wurzel + '/aussortiert/' + unter,\n    log: wurzel + '/aussortiert/aussortiert.log',\n    archiv: wurzel + '/archiv/' + unter,\n  };\n};\n\nconst parkOrt = (item) => {\n  const name = nameVon(item);\n  const teile = String(ordnerVon(item)).split('/').filter(Boolean);\n  const i = teile.lastIndexOf('input');\n  if (i < 1 || !name) return null;\n  const wurzel = '/' + teile.slice(0, i).join('/');\n  const unter = teile.slice(i + 1).concat([name]).join('/');\n  return {\n    quelle: '/' + teile.join('/') + '/' + name,\n    ziel: wurzel + '/parkplatz/' + unter,\n    // Im Protokoll steht KEIN Dateiname - nur Zeit, Grund, Weg zurueck.\n    log: wurzel + '/parkplatz/parkplatz.log',\n  };\n};\n\n// Zu gross - in ALLEN Bereichen, wie der Abfall: Parken fasst keinen\n// Arbeitsbereich an und verhindert, dass ein spaeterer Durchgang daran\n// haengen bleibt.\nconst geparkt = new Map();      // item -> Grund ('gross' | 'paar')\nfor (const item of alle) {\n  if (!ABFALL(nameVon(item)) && zuGross(item)) geparkt.set(item, 'gross');\n}\n// PAARREGEL: Wird ein Office-Original geparkt, geht seine gleichnamige\n//   PDF (die Seitenquelle, nur_beleg) mit. Sonst laege die PDF ohne ihr\n//   Original im Archiv - oder kaeme, weil das Original fehlt, als eigenes\n//   Dokument in den Bestand.\nconst _geparkteOriginale = new Set();\nfor (const [item] of geparkt) {\n  const n = nameVon(item);\n  const i = n.lastIndexOf('.');\n  if (i > 0 && OFFICE_ORIGINAL.indexOf(n.slice(i).toLowerCase()) !== -1) {\n    _geparkteOriginale.add(ordnerVon(item) + '\\u0000' + n.slice(0, i).toLowerCase());\n  }\n}\nfor (const item of alle) {\n  if (geparkt.has(item) || ABFALL(nameVon(item))) continue;\n  const n = nameVon(item);\n  if (n.toLowerCase().endsWith('.pdf')\n      && _geparkteOriginale.has(ordnerVon(item) + '\\u0000' + n.slice(0, -4).toLowerCase())) {\n    geparkt.set(item, 'paar');\n  }\n}\n\nconst raus = [];\nconst offen = [];\nconst nichtdok = [];\nconst dubletten = [];\nlet fremd = 0, schon = 0, kein_dokument = 0, belegquellen = 0, ohne_ort = 0;\nlet unvorgesehen = 0;\nfor (const item of alle) {\n  // Der Abfall zuerst, und zwar in ALLEN Bereichen. Eine Merkdatei ist\n  //   in keinem Bereich Arbeit; sie wegzuraeumen fasst keinen\n  //   Arbeitsbereich an (kein Upload, kein Katalog) und verhindert, dass\n  //   ein Eingang voller Abfall den naechsten Durchgang erneut blockiert.\n  //   Deshalb steht diese Pruefung VOR der Bereichspruefung - die Regel\n  //   \"ein Bereich je Durchgang\" gilt dem Hochladen, nicht dem Wegraeumen.\n  const keinDok = NICHTDOKUMENT(nameVon(item));\n  const art = keinDok || NICHT_VORGESEHEN(nameVon(item));\n  if (art) {\n    kein_dokument++;\n    if (!keinDok) unvorgesehen++;\n    const ort = ablageOrt(item);\n    if (!ort) { ohne_ort++; continue; }\n    nichtdok.push({ art: art, keinDok: !!keinDok, datei: nameVon(item),\n                    quelle: ort.quelle, ziel: ort.ziel, log: ort.log });\n    continue;\n  }\n  // Zu gross (oder Seitenquelle eines zu grossen Originals): nicht in die\n  // Charge, der Befehl zum Parken entsteht unten.\n  if (geparkt.has(item)) continue;\n  // Einzeldurchgang: nur die eine Datei unter Verdacht, alles andere wartet.\n  if (EINZEL && pfadVon(item) !== pfadVon(EINZEL)\n      && !(EINZEL_PDF && pfadVon(item) === pfadVon(EINZEL_PDF))) { fremd++; continue; }\n  if (bereichVon(item) !== ersterBereich) { fremd++; continue; }\n  // Ob die Datei schon im Bestand liegt, entscheidet erst ihr Abdruck -\n  // und den gibt es nur beim mkmd-Dienst. Siehe unten.\n  offen.push(item);\n}\n\n// Der Abdruck wird hier NICHT gerechnet. Er entsteht aus SHA-256 ueber\n//   den Kennpfad und einem Basiswechsel; eine zweite Fassung davon in\n//   JavaScript waere genau der Fehler, vor dem der Baustein \"Code\" warnt.\n//   Gefragt wird derselbe Dienst auf demselben Weg wie dort.\n// Die Office-Regel kommt dabei mit: Fuer eine PDF neben ihrem Original\n//   liefert der Dienst den Abdruck des ORIGINALS (nur_beleg). Liegt das\n//   Original schon im Bestand, ist die PDF trotzdem keine Dublette - sie\n//   ist die Belegquelle und muss weiter bis \"Ablage entscheiden\". Die\n//   Belegquelle aus der Liste oben (istBelegquelle) wird gar nicht erst\n//   gefragt.\n// DIE ZAHL DER AUFRUFE BLEIBT BEGRENZT. Gefragt wird nur fuer Dateien des\n//   gewaehlten Bereichs, in Stuecken zu SCHLUESSEL_JE_ANFRAGE, und nur so\n//   lange, bis die Charge voll ist - \"Menge begrenzen\" schneidet danach\n//   ohnehin auf KI4KI_MENGE_JE_LAUF. Im Normalfall ist das EIN Aufruf.\n//   Weitergefragt wird nur, wenn ein Stueck aus lauter Dubletten bestand:\n//   Briche man dann ab, blockierten liegengebliebene Dubletten am Anfang\n//   des Eingangs den Bereich fuer immer.\n// Nichts ohne Pruefung: Was nach vollem Stueck nicht mehr gefragt wurde,\n//   geht in diesem Durchgang NICHT weiter und kommt im naechsten dran.\n// Fail-closed wie beim Bestand: Ohne Abdruck kein Vergleich, ohne\n//   Vergleich kaemen die Dubletten zurueck. Also abbrechen - dieser\n//   Baustein liegt VOR der Sperre, ein Abbruch laesst nichts liegen.\nconst SCHLUESSEL_JE_ANFRAGE = 200;\n// Dieselbe Umgebungsvariable und Vorgabe wie in \"Menge begrenzen\". Ohne\n// $env (Handstart in einer Probe) gilt die Vorgabe - dann wird hoechstens\n// frueher aufgehoert zu fragen, nie etwas ungeprueft durchgelassen.\nlet _charge = 25;\ntry { _charge = Number($env.KI4KI_MENGE_JE_LAUF) || 25; } catch (e) { _charge = 25; }\n// Der Pfad unterhalb des Eingangs - dieselbe Rechnung wie im Baustein \"Code\".\nconst unterpfadVon = (item) => {\n  const seg = ordnerVon(item).split('/').filter(Boolean);\n  const i = seg.lastIndexOf('input');\n  return (i >= 0 ? seg.slice(i + 1) : []).concat([nameVon(item)]).join('/');\n};\nconst _abbruch = ' - Durchgang abgebrochen, damit nichts doppelt aufgenommen wird.';\nlet _gefragt = 0;\nwhile (_gefragt < offen.length && raus.length < _charge) {\n  const stueck = offen.slice(_gefragt, _gefragt + SCHLUESSEL_JE_ANFRAGE);\n  _gefragt += stueck.length;\n  const fragen = stueck.filter(item => !istBelegquelle(item))\n    .map(item => ({ bereich: bereichVon(item), unterpfad: unterpfadVon(item) }));\n  const abdruecke = {};\n  if (fragen.length) {\n    let antwort;\n    try {\n      antwort = await this.helpers.httpRequest({\n        method: 'POST',\n        url: 'http://mkmd-dienst:5055/schluessel',\n        body: { dateien: fragen },\n        json: true,\n        timeout: 30000,\n      });\n    } catch (e) {\n      throw new Error('Schluessel-Dienst nicht erreichbar (' +\n                      String((e && e.message) || e).slice(0, 120) + ')' + _abbruch);\n    }\n    if (!antwort || (antwort.fehler || []).length) {\n      const f = (antwort && antwort.fehler) || [];\n      throw new Error('Abdruck nicht berechenbar fuer ' + f.length +\n                      ' Datei(en): ' + ((f[0] || {}).grund || 'keine Antwort') + _abbruch);\n    }\n    for (const t of (antwort.schluessel || [])) {\n      abdruecke[t.bereich + '\\u0000' + t.unterpfad] = t;\n    }\n  }\n  for (const item of stueck) {\n    if (istBelegquelle(item)) {\n      belegquellen++;\n      raus.push({ json: Object.assign({}, item.json || {}, { belegquelle: true }),\n                  binary: item.binary });\n      continue;\n    }\n    const t = abdruecke[bereichVon(item) + '\\u0000' + unterpfadVon(item)];\n    if (!t || !t.abdruck) {\n      throw new Error('Kein Abdruck fuer eine Datei' + _abbruch);\n    }\n    const abdruck = String(t.abdruck).toLowerCase();\n    if (!new RegExp('^[a-z0-9]{' + ABDRUCK_LAENGE + '}$').test(abdruck)) {\n      throw new Error('Abdruck in unerwarteter Form (' + String(t.abdruck).slice(0, 20) +\n                      ')' + _abbruch);\n    }\n    if (t.nur_beleg !== true && bekannt.has(abdruck)) {\n      schon++;\n      const ort = ablageOrt(item);\n      if (ort) dubletten.push({ datei: nameVon(item), abdruck: abdruck, quelle: ort.quelle,\n                                archiv: ort.archiv, ziel: ort.ziel, log: ort.log });\n      else ohne_ort++;\n      continue;\n    }\n    raus.push(item);\n  }\n}\nconst echte = raus.length;\n\n{\n  const _imPaket = new Map(raus.map(it => [pfadVon(it), it]));\n  const _einheiten = [];\n  for (const item of raus) {\n    const o = originalZu(item);\n    if (o && _imPaket.has(pfadVon(o))) continue;       // faehrt mit seinem Original\n    const u = [item];\n    const p = pdfZu(item);\n    if (p && _imPaket.has(pfadVon(p))) u.push(_imPaket.get(pfadVon(p)));\n    _einheiten.push(u);\n  }\n  const _budget = MAX_PAKET_MB * _MB;\n  let _summe = 0, _anzahl = 0, _ohneGroesse = 0, _gegriffen = false;\n  const _neu = [];\n  for (const u of _einheiten) {\n    if (_anzahl > 0 && _anzahl + u.length > _charge) break;\n    const g = u.reduce((s, it) => s + (groesseVon(it) || 0), 0);\n    if (_anzahl > 0 && _summe + g > _budget) { _gegriffen = true; break; }\n    for (const it of u) { if (groesseVon(it) === null) _ohneGroesse++; _neu.push(it); }\n    _summe += g;\n    _anzahl += u.length;\n  }\n  raus.splice(0, raus.length, ..._neu);\n  if (_gegriffen) {\n    _groesseMeldungen.push(`[Groesse] Paket auf ${_anzahl} Datei(en) begrenzt: ` +\n                `${(_summe / _MB).toFixed(1)} MB, Budget ${MAX_PAKET_MB} MB ` +\n                `(KI4KI_MAX_PAKET_MB). Der Rest kommt im naechsten Durchgang.`);\n  }\n  if (_ohneGroesse) {\n    _groesseMeldungen.push(`[Groesse] ${_ohneGroesse} Datei(en) der Charge ohne ` +\n                `Groessenangabe - Schranke und Budget greifen fuer sie nicht.`);\n  }\n}\n\n// Je Datei: Ordner anlegen, verschieben, Grund ins aussortiert.log.\nconst AUF_EINMAL = 200;\nconst HOECHSTENS_BYTE = 60000;\nconst _befehle = [];\nlet _gezaehlt = 0;   // in BYTE, siehe oben\nlet _geparkt_gross = 0, _geparkt_paar = 0, _geparkt_ohne_ort = 0;\nconst _grundGroesse = (g) => g === 'gross'\n  ? `Groesse: eine Datei ueber ${MAX_DATEI_MB} MB (KI4KI_MAX_DATEI_MB) wurde ` +\n    `nicht gewandelt und hierher gelegt, Unterordner wie unter input/. Zurueck ` +\n    `nach input/, wenn die Schranke hoeher steht - nichts wurde geloescht oder aussortiert`\n  : `Groesse: Seitenquelle (PDF) eines Office-Originals ueber ${MAX_DATEI_MB} MB - ` +\n    `zusammen mit ihm hierher gelegt. Beide zusammen zurueck nach input/`;\nfor (const [item, grund] of geparkt) {\n  if (grund === 'paar') continue;             // kommt mit seinem Original\n  if (_befehle.length >= AUF_EINMAL) break;\n  const einheit = [[item, 'gross']];\n  const _p = pdfZu(item);\n  if (_p && geparkt.get(_p) === 'paar') einheit.push([_p, 'paar']);\n  const teile = [];\n  for (const [it, g] of einheit) {\n    const ort = parkOrt(it);\n    if (!ort) { teile.length = 0; break; }\n    teile.push(`ki4ki_parken ${dq(ort.quelle)} ${dq(ort.ziel)} ${dq(ort.log)} ` +\n               `${dq(bereichVon(it))} ${kennungDerDatei(it)} ${dq(_grundGroesse(g))}`);\n  }\n  if (!teile.length) { _geparkt_ohne_ort += einheit.length; continue; }\n  const b = teile.join(' ; ');\n  const _byte = Buffer.byteLength(b, 'utf8');\n  if (_befehle.length && _gezaehlt + _byte + 3 > HOECHSTENS_BYTE) break;\n  _befehle.push(b);\n  _gezaehlt += _byte + 3;\n  _geparkt_gross++;\n  _geparkt_paar += einheit.length - 1;\n}\nif (_geparkt_gross || _geparkt_paar) {\n  _groesseMeldungen.push(`[Groesse] ${_geparkt_gross} Datei(en) ueber ${MAX_DATEI_MB} MB ` +\n              `zum Parken vorgesehen` +\n              (_geparkt_paar ? `, ${_geparkt_paar} Seitenquelle(n) mit ihnen` : '') +\n              ` (KI4KI_MAX_DATEI_MB). Gezaehlt wird im parkplatz.log je Umzug.`);\n}\nif (_geparkt_ohne_ort) {\n  _groesseMeldungen.push(`[Groesse] ${_geparkt_ohne_ort} zu grosse Datei(en) ohne input/ ` +\n              `im Pfad - liegen gelassen.`);\n}\nfor (const n of nichtdok) {\n  if (_befehle.length >= AUF_EINMAL) break;\n  // Der WAHRE Grund, getrennt nach Art - wer das Protokoll liest, soll bei\n  // einer .jpg nicht nach einer Merkdatei suchen.\n  const zeile = n.keinDok\n    ? `[${zeit}] ${n.datei} | kein Dokument (${n.art}) - steht auf ` +\n      `der Liste NICHTDOKUMENT im Baustein \"Nur ein Bereich je Durchgang\". ` +\n      `Nicht gewandelt, nicht hochgeladen, nicht eingebettet, kein Eintrag im ` +\n      `Katalog: Die Datei traegt keinen Fachinhalt, sie ist Beiwerk des ` +\n      `Dateisystems oder die Buchhaltung dieser Anlage. Nach aussortiert/ ` +\n      `verschoben (der Unterordner bleibt erhalten), damit der Eingang leer ` +\n      `wird und sie nicht in jedem Durchgang erneut aufgegriffen wird. Wer sie ` +\n      `zurueck will, legt sie aus aussortiert/ nach input/`\n    : `[${zeit}] ${n.datei} | ${n.art} - aufgenommen werden nur ` +\n      `${VORGESEHEN.join(', ')}. Bilder, Archive, CAD- und ` +\n      `Messgeraetedateien liefern keinen belegbaren Text. Schon VOR der ` +\n      `Sperre aus dem Eingang geraeumt, weil eine Charge aus lauter solchen ` +\n      `Dateien sonst leer durch die Kette laeuft und die Sperre bis zum ` +\n      `120-Minuten-Notnagel liegen bleibt. Soll das Format dazu, wird es in ` +\n      `VORGESEHEN eingetragen; die Datei kommt mit demselben Schluessel zurueck`;\n  const b = `mkdir -p \"$(dirname ${dq(n.ziel)})\" && mv -f ${dq(n.quelle)} ${dq(n.ziel)} && ` +\n            `printf '%s\\\\n' ${dq(zeile)} >> ${dq(n.log)}`;\n  // Mindestens einer geht immer durch - sonst bliebe bei einem sehr langen\n  // Namen fuer immer alles liegen.\n  const _byte = Buffer.byteLength(b, 'utf8');\n  if (_befehle.length && _gezaehlt + _byte + 3 > HOECHSTENS_BYTE) break;\n  _befehle.push(b);\n  _gezaehlt += _byte + 3;\n}\nfor (const d of dubletten) {\n  if (_befehle.length >= AUF_EINMAL) break;\n  const zeile = `[${zeit}] ${d.datei} | schon im Bestand (Abdruck ${d.abdruck}) - ` +\n    `dieselbe Datei unter demselben Pfad ist bereits aufgenommen, im Archiv ` +\n    `liegt schon eine Datei gleichen Namens. Nicht erneut hochgeladen, das ` +\n    `Archiv nicht ueberschrieben. Ist das eine NEUE Fassung desselben ` +\n    `Dokuments: nicht ueber input/, sondern mit bau/neu_einlesen.py ` +\n    `(doku/NEU-EINLESEN.md)`;\n  const b = `mkdir -p \"$(dirname ${dq(d.archiv)})\" && mv -n ${dq(d.quelle)} ${dq(d.archiv)} ; ` +\n            `if [ -e ${dq(d.quelle)} ]; then mkdir -p \"$(dirname ${dq(d.ziel)})\" && ` +\n            `mv -f ${dq(d.quelle)} ${dq(d.ziel)} && printf '%s\\\\n' ${dq(zeile)} >> ${dq(d.log)} ; fi`;\n  const _byte = Buffer.byteLength(b, 'utf8');\n  if (_befehle.length && _gezaehlt + _byte + 3 > HOECHSTENS_BYTE) break;\n  _befehle.push(b);\n  _gezaehlt += _byte + 3;\n}\nconst aufraeumen = _befehle.join(' ; ');\n\nif (aufraeumen) {\n  if (echte) {\n    // Nur am ERSTEN Element. \"Sperre setzen\" steht auf executeOnce und\n    //   liest genau dieses eine; den Befehl an alle zu haengen hiesse, ihn\n    //   bis zu KI4KI_MENGE_JE_LAUF mal durch den Speicher zu tragen.\n    raus[0] = { json: Object.assign({}, raus[0].json || {}, { aufraeumen: aufraeumen }),\n                binary: raus[0].binary };\n  } else {\n    // Im Eingang liegt NUR Abfall. Ohne ein Element hier bekaeme \"Menge\n    //   begrenzen\" nichts, \"Sperre setzen\" liefe nicht, und der Abfall\n    //   bliebe liegen - der gemeldete Zustand. Dieses eine Element traegt\n    //   keine Datei, nur den Auftrag: \"Sperre setzen\" raeumt auf, meldet\n    //   KI4KI-ABBRUCH und setzt KEINE Sperre; \"Dateien zurueckholen\" liest\n    //   das Wort und beendet den Zweig still. Der naechste Durchgang findet\n    //   einen sauberen Eingang vor.\n    raus.push({ json: { nur_aufraeumen: true, aufraeumen: aufraeumen,\n                        bereich: ersterBereich, nicht_dokumente: nichtdok.length,\n                        dubletten: dubletten.length } });\n  }\n}\n\n// DIE LISTEN REISEN MIT. \"Code\" liest sie ueber\n//   $('Nur ein Bereich je Durchgang').first() - so steht die Positivliste\n//   an genau EINER Stelle, und von \"Code\" geht sie als Text weiter an\n//   \"Ablage entscheiden\", das sie fuer seine Begruendung braucht.\n// Nur am ERSTEN Element, wie schon der Wegraeum-Befehl: sie bis zu\n//   KI4KI_MENGE_JE_LAUF mal durch den Speicher zu tragen waere unnoetig.\nif (raus.length) {\n  raus[0] = { json: Object.assign({}, raus[0].json || {},\n                { vorgesehen: VORGESEHEN, korrespondenz_formate: KORRESPONDENZ }),\n              binary: raus[0].binary };\n}\n\nif (echte) {\n  const PAKET_BYTE = 40000;\n  const _aufrufe = [];\n  let _paketByte = 0;\n  const _imEingang = new Set(alle.map(kennungDerDatei));\n  const _da = Object.keys(VERDACHT).filter(k => /^[a-z0-9]+$/.test(k) && _imEingang.has(k));\n  const _stoerWeg = Object.keys(STOERUNG).filter(k => /^[a-z0-9]+$/.test(k) && !_imEingang.has(k))\n    .slice(0, 500);\n  const _kopf = 'PAKET_MODUS=' + (EINZEL ? 'einzel' : 'mehr') + '\\n' +\n                'VERDACHT_DA_GESETZT=1\\n' + 'VERDACHT_DA=\" ' + _da.join(' ') + ' \"' +\n                (_stoerWeg.length ? '\\nSTOERUNG_WEG=\" ' + _stoerWeg.join(' ') + ' \"' : '');\n  _paketByte += Buffer.byteLength(_kopf, 'utf8');\n  let _n = 0;\n  for (; _n < raus.length; _n++) {\n    const item = raus[_n];\n    const ort = parkOrt(item);\n    const kennung = kennungDerDatei(item);\n    // Die Kennung reist an JEDEM Element mit - \"Code\" gibt sie an \"Ablage\n    // entscheiden\" weiter, das sie ins parkplatz.log schreibt.\n    raus[_n] = { json: Object.assign({}, raus[_n].json || {}, { kennung: kennung }),\n                 binary: raus[_n].binary };\n    if (!ort) continue;\n    let aufruf = `paket_datei ${kennung} ${dq(ort.quelle)} ${dq(ort.ziel)} ${dq(ort.log)} ${dq(bereichVon(item))}`;\n    const pdf = pdfZu(item);\n    const pOrt = pdf ? parkOrt(pdf) : null;\n    if (pOrt) aufruf += ` ${kennungDerDatei(pdf)} ${dq(pOrt.quelle)} ${dq(pOrt.ziel)}`;\n    const _b = Buffer.byteLength(aufruf, 'utf8') + 1;\n    if (_aufrufe.length && _paketByte + _b > PAKET_BYTE) break;\n    _aufrufe.push(aufruf);\n    _paketByte += _b;\n  }\n  // Nie zwischen Original und PDF kuerzen.\n  while (_n > 1 && _n < raus.length && originalZu(raus[_n])\n         && pfadVon(originalZu(raus[_n])) === pfadVon(raus[_n - 1])) { _n--; _aufrufe.pop(); }\n  if (_n < raus.length) {\n    _groesseMeldungen.push(`[Groesse] Paket auf ${_n} Datei(en) gekuerzt - die Liste fuer ` +\n                `die Schleifenbremse waere sonst zu lang fuer einen Befehl.`);\n    raus.splice(_n);\n  }\n  if (_aufrufe.length) {\n    raus[0] = { json: Object.assign({}, raus[0].json || {},\n                  { paket: _kopf + '\\n' + _aufrufe.join('\\n') }),\n                binary: raus[0].binary };\n  }\n}\n\nconsole.log(`[Stand __STAND__] Bereich ${ersterBereich}: ${echte} zu verarbeiten, ` +\n            `${schon} schon im Bestand, ${fremd} aus anderen Bereichen, ` +\n            `${kein_dokument} keine Dokumente (alle Bereiche) - davon ` +\n            `${_befehle.length} in diesem Durchgang nach ` +\n            `aussortiert/ (${unvorgesehen} davon wegen unvorgesehener Endung), ` +\n            `${ohne_ort} ohne input/ im Pfad liegen gelassen, ` +\n            `${belegquellen} mitgelieferte PDF neben einem Office-Original ` +\n            `(Belegquelle, nicht durch Docling).` +\n            (echte ? '' : ' Nur Abfall im Eingang (oder Dateien, die schon im Bestand sind) - dieser Durchgang raeumt nur auf.'));\nfor (const _m of _groesseMeldungen) console.log(_m);\nreturn raus;\n"
+      },
+      "name": "Nur ein Bereich je Durchgang",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -864,
+        1248
+      ],
+      "id": "a77bce47-52bd-49a7-8aa4-1a4e0efad853"
+    },
+    {
+      "parameters": {
+        "url": "http://anythingllm:3001/api/v1/documents",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.KI4KI_API_KEY}}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Bestand abfragen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1040,
+        416
+      ],
+      "id": "4d93ad55-a6b0-4779-9022-c72f360179b5"
+    },
+    {
+      "parameters": {
+        "url": "http://docling:5001/v1/clear/converters",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Grafikkarte freigeben",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -464,
+        768
+      ],
+      "id": "63bb585d-91e7-416a-b58e-1fdc64dc7d1d",
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// STILL AUSSTEIGEN, wenn \"Sperre setzen\" abgewinkt hat.\n//   Der Baustein endet mit exit 0 statt exit 1 (ein normaler Zustand ist\n//   kein Fehler). Ohne diese Wache liefe die Kette dann WEITER - und bei\n//   belegter Sperre ein zweiter Durchgang parallel. Genau das soll die\n//   Sperre verhindern. Eine leere Rueckgabe beendet den Zweig ohne\n//   Fehlermeldung.\nlet _text = '';\ntry {\n  const _erste = $input.first();\n  _text = String((_erste && _erste.json && _erste.json.stdout) || '');\n} catch (e) { _text = ''; }\n\nconst _weg = new Set();\nlet _geparkt = 0, _gehalten = 0, _wiederholt = 0, _stoerung = 0;\nfor (const _z of _text.split('\\n')) {\n  let _m = /^KI4KI-GEPARKT ([a-z0-9]+)\\s*$/.exec(_z);\n  if (_m) { _weg.add(_m[1]); _geparkt++; continue; }\n  _m = /^KI4KI-GEPARKT-STOERUNG ([a-z0-9]+)\\s*$/.exec(_z);\n  if (_m) { _weg.add(_m[1]); _stoerung++; continue; }\n  _m = /^KI4KI-ZURUECKGEHALTEN ([a-z0-9]+)\\s*$/.exec(_z);\n  if (_m) { _weg.add(_m[1]); _gehalten++; continue; }\n  if (/^KI4KI-WIEDERHOLT [a-z0-9]+\\s*$/.test(_z)) _wiederholt++;\n  _m = /^KI4KI-VORLAUF-ABGEBROCHEN (\\d+) (\\w+)/.exec(_z);\n  if (_m) {\n    console.log(_m[2] === 'einzel'\n      ? `[Abbruch] Der vorige Einzeldurchgang ist abgebrochen - das zaehlt ` +\n        `fuer diese eine Datei.`\n      : `[Abbruch] Der vorige Durchgang ist abgebrochen - seine ${_m[1]} ` +\n        `Datei(en) stehen unter Verdacht und werden einzeln versucht, eine ` +\n        `je Durchgang. Geparkt wird nichts.`);\n  }\n}\nif (_wiederholt) {\n  console.log(`[Abbruch] ${_wiederholt} Datei(en) nach einem Einzelabbruch ` +\n              `erneut allein versucht.`);\n}\nif (_geparkt) {\n  console.log(`[Abbruch] ${_geparkt} Datei(en) nach KI4KI_MAX_VERSUCHE ` +\n              `Einzelabbruechen (abgebrochene Durchgaenge) in den Parkplatz gelegt ` +\n              `(Durchgang abgebrochen).`);\n}\nif (_stoerung) {\n  console.log(`[Stoerung] ${_stoerung} Datei(en) nach KI4KI_MAX_VERSUCHE voruebergehenden ` +\n              `Fehlern der Texterkennung in den Parkplatz gelegt (Texterkennung ` +\n              `voruebergehend gestoert) - nicht aussortiert.`);\n}\nif (_gehalten) {\n  console.log(`[Abbruch] ${_gehalten} Datei(en) liessen sich nicht parken ` +\n              `(mv gescheitert, Rechte im Parkplatz pruefen) - sie bleiben im ` +\n              `Eingang, fahren nicht mit, ihr Zaehler bleibt stehen.`);\n}\n\nif (_text.indexOf('KI4KI-ABBRUCH') !== -1) {\n  // Nur die Abbruch-Zeile(n), nicht die Kennungen.\n  console.log('[Sperre] ' + _text.split('\\n')\n    .filter(z => z.indexOf('KI4KI-ABBRUCH') !== -1).join(' ').trim());\n  return [];\n}\n\n// Die Dateien nach der Sperre wieder einsetzen.\n//\n// \"Sperre setzen\" ist ein Befehls-Baustein. Er gibt NUR seine eigene\n// Ausgabe zurueck ({exitCode, stdout: \"Sperre gesetzt.\"}) und laesst die\n// Binaerdaten der PDFs fallen. Ohne diesen Baustein ist danach der\n// Dateiname weg: \"Dateien klassifizieren\" liest ihn aus\n// item.binary.data.fileName, sieht \"\" und stuft jede Datei als\n// \"unsupported\" ein.\n//\n// GEHOLT WIRD AUS DEM FILTER, nicht aus dem Lade-Baustein. Die Sperre steht HINTER dem Filter, damit sie nur gesetzt wird,\n//   wenn es wirklich neue Arbeit gibt. Wer hier wieder auf\n//   'Daten vom Server laden' zeigt, holt die UNGEFILTERTE Liste zurueck -\n//   dann waeren Dubletten und fremde Bereiche wieder drin.\nconst dateien = $('Menge begrenzen (Testlauf)').all();\nif (!dateien.length) {\n  throw new Error(\n    'Nach der Sperre keine Dateien mehr da - die Kette ist unterbrochen.');\n}\n// Geparkt oder zurueckgehalten: nicht mehr in dieser Charge.\nconst _bleiben = _weg.size\n  ? dateien.filter(e => !(e && e.json && e.json.kennung && _weg.has(e.json.kennung)))\n  : dateien;\n\n//   - Schwelle KI4KI_ENTLADEN_AB (Vorgabe 10, 0 = aus). Die Zahl kommt aus der\n//     Zaehlzeile von \"Sperre setzen\" (MASSENLAUF/Normallauf: N Dateien im\n//     Eingang) - fehlt sie, geschieht nichts.\n//   - Welches Modell: KI4KI_CHATMODELL (Vorgabe in docker-compose.yml =\n//     OLLAMA_MODEL_PREF von AnythingLLM). Leer = nichts zu entladen. Hier\n//     steht bewusst KEIN Name.\n//   - NIE entladen wird, was die Aufnahme selbst ruft (KI4KI_AUFNAHME_MODELLE:\n//     Bildbeschreibung, Verschlagwortung, Einbettung). Sonst laedt Docling es\n//     gleich wieder - und hat danach weniger Platz als vorher.\n//   - Billig und einmal je Durchgang: erst /api/ps; nur wenn das Modell\n//     wirklich geladen ist, ein /api/generate mit keep_alive 0 und ohne\n//     prompt (das entlaedt, ohne zu laden). Der Baustein laeuft einmal fuer\n//     alle Elemente.\n//   - Scheitert etwas, steht eine Zeile im Protokoll und der Durchgang laeuft\n//     weiter. Eine Chatfrage laedt das Modell danach wieder (~7 s) - das ist\n//     der Preis, und erst der naechste grosse Durchgang entlaedt es erneut.\n//   - Protokoll nur mit Zahlen, ohne Namen.\nif (_bleiben.length) {\n  let _env = {};\n  try { _env = (typeof $env !== 'undefined' && $env) || {}; } catch (e) { _env = {}; }\n  const _norm = (m) => {\n    const t = String(m || '').trim();\n    return t && t.indexOf(':') === -1 ? t + ':latest' : t;\n  };\n  let _ab = 10;\n  try {\n    const _z = String(_env.KI4KI_ENTLADEN_AB === undefined ? '' : _env.KI4KI_ENTLADEN_AB).trim();\n    if (/^\\d+$/.test(_z)) _ab = Number(_z);\n  } catch (e) { _ab = 10; }\n  const _anz = /^(?:MASSENLAUF|Normallauf): (\\d+) Dateien im Eingang/m.exec(_text);\n  const _chat = _norm(_env.KI4KI_CHATMODELL);\n  const _schutz = String(_env.KI4KI_AUFNAHME_MODELLE || '').split(',').map(_norm).filter(Boolean);\n  if (_ab > 0 && _anz && Number(_anz[1]) >= _ab && _chat) {\n    if (_schutz.indexOf(_chat) !== -1) {\n      console.log('[GPU] Chatmodell nicht entladen - es ist ein Modell der Aufnahme ' +\n                  '(KI4KI_AUFNAHME_MODELLE).');\n    } else {\n      try {\n        const _ps = await this.helpers.httpRequest({\n          method: 'GET', url: 'http://ollama:11434/api/ps', json: true, timeout: 10000 });\n        const _da = ((_ps && _ps.models) || [])\n          .some(m => _norm(m && (m.name || m.model)) === _chat);\n        if (_da) {\n          await this.helpers.httpRequest({\n            method: 'POST', url: 'http://ollama:11434/api/generate',\n            body: { model: _chat, keep_alive: 0 }, json: true, timeout: 30000 });\n          console.log(`[GPU] Chatmodell entladen (${_anz[1]} Dateien im Eingang)`);\n        }\n      } catch (e) {\n        console.log('[GPU] Chatmodell nicht entladen (' +\n                    String((e && e.message) || e).slice(0, 80) +\n                    ') - der Durchgang laeuft weiter.');\n      }\n    }\n  }\n}\nreturn _bleiben;\n"
+      },
+      "id": "54fbbd3c-013a-4d47-a1c1-3e40cc8ebdef",
+      "name": "Dateien zurueckholen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nur echte Dokumente gehen in den Upload.\n//\n// Und die mitgelieferte PDF neben einem Office-Original (nur_beleg)\n//   traegt den Schluessel des Originals. Wuerde sie hochgeladen, stuende\n//   dasselbe Dokument zweimal unter demselben Namen im Katalog.\nconst _alle = $input.all();\nlet _roh = null;\ntry { _roh = $('Dateien in JSON umwandeln').all(); } catch (e) { _roh = null; }\nconst _raus = [];\nlet _ohneText = 0;\n_alle.forEach((e, i) => {\n  if (!(e.json && e.json.hochladen !== false)) return;\n  if (_roh === null || typeof e.json.parsed_text === 'string'\n      || !Number.isInteger(e.json.roh_index)) {\n    _raus.push(e);\n    return;\n  }\n  const r = _roh[e.json.roh_index];\n  const t = (r && r.json && typeof r.json.data === 'string') ? r.json.data : null;\n  if (t === null) { _ohneText++; return; }\n  const neu = { json: Object.assign({}, e.json, { parsed_text: t }), pairedItem: { item: i } };\n  if (e.binary) neu.binary = e.binary;\n  _raus.push(neu);\n});\nif (_ohneText) {\n  console.error('[Aufnahme] ' + _ohneText + ' Datei(en) ohne Text aus \"Dateien in ' +\n                'JSON umwandeln\" - nicht hochgeladen, \"Ablage entscheiden\" ' +\n                'sortiert sie mit Grund aus.');\n}\nif (_raus.length !== _alle.length) {\n  console.log('[Aufnahme] ' + (_alle.length - _raus.length) + ' von ' +\n              _alle.length + ' Datei(en) nicht hochgeladen (Belegquelle, ' +\n              'Korrespondenz, unvorgesehenes Format oder ohne Text) - ' +\n              'sie werden trotzdem abgelegt.');\n}\nreturn _raus;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "name": "Nur Dokumente hochladen",
+      "position": [
+        -240,
+        576
+      ],
+      "id": "b1e6c4a7-5f2d-4c38-9a01-7d4e9f0b2c61",
+      "alwaysOutputData": true
+    }
+  ],
+  "connections": {
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "LLM Taggs mit Ursprungsdatei verknüpfen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ErrorProtokoll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Nur Dokumente hochladen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to File": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk1": {
+      "main": [
+        []
+      ]
+    },
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Bereiche einlesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daten vom Server laden": {
+      "main": [
+        [
+          {
+            "node": "Angaben wieder anheften",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dateien in JSON umwandeln": {
+      "main": [
+        [
+          {
+            "node": "Grafikkarte freigeben",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dateien klassifizieren": {
+      "main": [
+        [
+          {
+            "node": "Dateien in JSON umwandeln",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop: LLM Dokumentenanalyse": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Markdown-Datei erzeugen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON-Datei für Dokumente vorbereiten": {
+      "main": [
+        [
+          {
+            "node": "Loop: LLM Dokumentenanalyse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Taggs mit Ursprungsdatei verknüpfen": {
+      "main": [
+        [
+          {
+            "node": "JSON-Datei für Dokumente vorbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Markdown-Datei erzeugen": {
+      "main": [
+        [
+          {
+            "node": "Markdown speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Markdown speichern": {
+      "main": [
+        [
+          {
+            "node": "Upload Markdown an AnythingLLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ErrorProtokoll": {
+      "main": [
+        [
+          {
+            "node": "Aussortieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Menge begrenzen (Testlauf)": {
+      "main": [
+        [
+          {
+            "node": "Sperre setzen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Markdown an AnythingLLM": {
+      "main": [
+        [
+          {
+            "node": "In Workspace einbetten (durchsuchbar machen)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Von der Oberflaeche angestossen": {
+      "main": [
+        [
+          {
+            "node": "Bereiche einlesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bereiche einlesen": {
+      "main": [
+        [
+          {
+            "node": "Bereichskarte bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bereichskarte bauen": {
+      "main": [
+        [
+          {
+            "node": "Bestand abfragen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sperre setzen": {
+      "main": [
+        [
+          {
+            "node": "Dateien zurueckholen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In Workspace einbetten (durchsuchbar machen)": {
+      "main": [
+        [
+          {
+            "node": "Ablage entscheiden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ablage entscheiden": {
+      "main": [
+        [
+          {
+            "node": "Ablegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ablegen": {
+      "main": [
+        [
+          {
+            "node": "Sperre freigeben",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nur ein Bereich je Durchgang": {
+      "main": [
+        [
+          {
+            "node": "Menge begrenzen (Testlauf)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bestand abfragen": {
+      "main": [
+        [
+          {
+            "node": "Dateiliste einlesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Grafikkarte freigeben": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dateien zurueckholen": {
+      "main": [
+        [
+          {
+            "node": "Daten vom Server laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jede Minute nachsehen": {
+      "main": [
+        [
+          {
+            "node": "Bereiche einlesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aussortieren": {
+      "main": [
+        [
+          {
+            "node": "Loop: LLM Dokumentenanalyse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nur Dokumente hochladen": {
+      "main": [
+        [
+          {
+            "node": "Loop: LLM Dokumentenanalyse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dateiliste einlesen": {
+      "main": [
+        [
+          {
+            "node": "Dateiliste aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dateiliste aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "Nur ein Bereich je Durchgang",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Angaben wieder anheften": {
+      "main": [
+        [
+          {
+            "node": "Dateien klassifizieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "staticData": {
+    "node:Jede Minute nachsehen": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "8deec88d-73e9-4589-b7d0-c73c521b046e",
+  "activeVersionId": "4f0d88bc-9da9-495b-b434-5d931af546ad",
+  "versionCounter": 31,
+  "triggerCount": 2,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-07-25T00:08:59.490Z",
+      "createdAt": "2026-07-25T00:08:59.490Z",
+      "role": "workflow:owner",
+      "workflowId": "1DKWgDbdCiwa25E1",
+      "projectId": "Mx6cw2X2Mt23rpxA",
+      "project": {
+        "updatedAt": "2026-07-22T11:58:22.047Z",
+        "createdAt": "2026-07-22T10:50:27.209Z",
+        "id": "Mx6cw2X2Mt23rpxA",
+        "name": "KI4KI",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "006f2887-683a-45cc-9cee-9fa8ca56d08b"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

@@ -1,0 +1,525 @@
+# ============================================================================
+#  KI4KI Wissensdatenbank - Paket fuer Netzwerkpartner
+#
+#  Ein Befehl:  ./start.sh
+#
+#  Alle Abbilder sind auf den Fingerabdruck festgenagelt, mit dem diese
+#  Fassung geprueft wurde. Ein Partner, der in drei Monaten installiert,
+#  bekommt EXAKT dieselbe Anlage - nicht die neueste, die vielleicht anders
+#  laeuft. Aktualisiert wird bewusst, nie nebenbei.
+#
+#  Daten bleiben im Haus: kein Dienst spricht nach draussen.
+# ============================================================================
+name: ki4ki
+
+services:
+
+  # --- Sprachmodell ---------------------------------------------------------
+  ollama:
+    image: ollama/ollama@sha256:075246f72d4109385b4a01c3ac8e9cbd26a0bcb21cd7aa30edbccd24e1b3180c
+    container_name: ki4ki-ollama
+    restart: unless-stopped
+    #   - Modelle wurden nach 5 Minuten Ruhe ENTLADEN: das kleine Modell
+    #     (Auffangnetz) lud vor fast jeder Frage 3-5 s neu, das Suchmodell
+    #     (bge-m3) 2-7 s. KEEP_ALIVE=-1 haelt alle drei im Speicher
+    #     (zusammen ~12 GB; die Karte hat 48 GB).
+    #   - Eine Chat-Antwort wartete 61 s hinter der Dokument-Verschlagwortung
+    #     der Aufnahme (gleiches Modell, eine Warteschlange). NUM_PARALLEL=2
+    #     laesst zwei Anfragen gleichzeitig durch.
+    #   - CONTEXT_LENGTH setzt die Standard-Kontextgroesse fuer Aufrufe OHNE
+    #     eigene Angabe (Docling-Bildbeschreibung ueber die OpenAI-Schnitt-
+    #     stelle). Weicht sie von der der anderen Aufrufe ab, laedt Ollama
+    #     das Modell bei jedem Wechsel neu (~7 s). Alle Aufrufe: 65536.
+    #   - FLASH_ATTENTION beschleunigt das Einlesen langer Eingaben.
+    environment:
+    - OLLAMA_KEEP_ALIVE=-1
+    - OLLAMA_NUM_PARALLEL=2
+    - OLLAMA_CONTEXT_LENGTH=65536
+    - OLLAMA_FLASH_ATTENTION=1
+    - OLLAMA_MAX_LOADED_MODELS=4
+    volumes:
+    - modelle:/root/.ollama
+    # kein veroeffentlichter Anschluss: nur die anderen Dienste sprechen mit ihm
+
+  # --- Vermittler: haengt "think": false an, damit das Modell nicht laut denkt
+  nothink-proxy:
+    image: python@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de
+    container_name: ki4ki-nothink
+    restart: unless-stopped
+    command: python /app/proxy.py
+    volumes:
+    - ./nothink-proxy:/app:ro
+    depends_on:
+    - ollama
+
+  # --- Textauszug aus PDF ---------------------------------------------------
+  docling:
+    image: ghcr.io/docling-project/docling-serve@sha256:c2ba5f78e87cdc791bff9817258c3a80d6aa3ee82bb4850dcc8872ace6ea1f74
+    container_name: ki4ki-docling
+    restart: unless-stopped
+    command: docling-serve run
+    environment:
+    - OMP_NUM_THREADS=${KI4KI_DOCLING_THREADS:-12}
+    # gegen Speicher-Zerstueckelung: die Formelerkennung scheiterte sonst bei
+    # grossen Dokumenten mit "out of memory", obwohl genug Speicher da war
+    - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+    # Voreinstellung 120 s brach grosse PDFs still mit HTTP 504 ab
+    - DOCLING_SERVE_MAX_SYNC_WAIT=21600
+    - DOCLING_SERVE_ENG_LOC_NUM_WORKERS=${KI4KI_DOCLING_WORKERS:-1}
+    # OHNE DIESE ZWEI liefert Docling bei aktivierter Bildbeschreibung
+    #   LEEREN Text zurueck (der ganze Convert bricht ab) - und die Aufnahme
+    #   sortiert das Dokument still als "rohtext leer" aus. Der Aufnahme-
+    #   Workflow schickt eine EIGENE Bildbeschreibungs-Config, die den
+    #   ollama-VLM fernaufruft; docling-serve verbietet beides per Default:
+    #   - ALLOW_CUSTOM_...: eigene Bildbeschreibungs-Konfig erlauben
+    #     (sonst: "Custom picture description configuration is not allowed")
+    #   - ENABLE_REMOTE_SERVICES: Fernaufruf an ollama ueberhaupt zulassen
+    #   Auf der laufenden T4 sind beide gesetzt; im Paket fehlten sie.
+    - DOCLING_SERVE_ALLOW_CUSTOM_PICTURE_DESCRIPTION_CONFIG=true
+    - DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true
+    volumes:
+    - docling-modelle:/opt/app-root/src/.cache/docling/models
+
+  # --- Textauszug aus allem anderen (Text, HTML, Tabellen) ------------------
+  tika:
+    image: apache/tika@sha256:90b7fa1dc018434075fce9e1d9b88b1e3d0ea6979d0cf86e116c79a8073ae973
+    container_name: ki4ki-tika
+    restart: unless-stopped
+
+  # --- Rechte-Vorlauf -------------------------------------------------------
+  # Frisch angelegte Docker-Volumes gehoeren root. n8n laeuft aber als
+  # node (1000) und MUSS in die geteilten Ordner schreiben (Laufsperre,
+  # JSON, Markdown) und Dateien nach archiv/ verschieben. Ohne diesen
+  # Vorlauf scheitert die Aufnahme auf JEDER frischen Installation still
+  # beim allerersten Schreibversuch - kein Partner soll das je erleben.
+  # Laeuft bei jedem `up` kurz an, uebergibt die Ordner an node und
+  # beendet sich; n8n startet erst, wenn er fertig ist. Nutzt das ohnehin
+  # vorhandene n8n-Image (kein zusaetzlicher Download).
+  rechte-init:
+    image: docker.n8n.io/n8nio/n8n@sha256:15091606d98f6d15bad10cb26bb937ccb47dfd9fee2bb7ae44c7061cba2e7a04
+    container_name: ki4ki-rechte-init
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+    - |
+      for d in /files/json /files/processed /files/anythingllm; do
+        mkdir -p "$$d" && chown -R 1000:1000 "$$d"
+      done
+      /rechte-setzen.sh /files/dokumente
+      echo "Rechte gesetzt: n8n (1000) und Server-Nutzer (Gruppe ${KI4KI_GID:-1000}) duerfen schreiben."
+    environment:
+      KI4KI_GID: ${KI4KI_GID:-1000}
+    volumes:
+    - ./dokumente:/files/dokumente
+    - ./rechte-setzen.sh:/rechte-setzen.sh:ro
+    - austausch:/files/processed
+    - austausch-json:/files/json
+    - austausch-md:/files/anythingllm
+    restart: "no"
+
+
+  # --- Rechte-Wache ---------------------------------------------------------
+  rechte-wache:
+    image: docker.n8n.io/n8nio/n8n@sha256:15091606d98f6d15bad10cb26bb937ccb47dfd9fee2bb7ae44c7061cba2e7a04
+    container_name: ki4ki-rechte-wache
+    user: "0:0"
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+    - |
+      while true; do
+        /rechte-setzen.sh /files/dokumente
+        sleep 60
+      done
+    environment:
+      KI4KI_GID: ${KI4KI_GID:-1000}
+    volumes:
+    - ./dokumente:/files/dokumente
+    - ./rechte-setzen.sh:/rechte-setzen.sh:ro
+
+  # --- Ablaufsteuerung ------------------------------------------------------
+  n8n:
+    image: docker.n8n.io/n8nio/n8n@sha256:15091606d98f6d15bad10cb26bb937ccb47dfd9fee2bb7ae44c7061cba2e7a04
+    container_name: ki4ki-n8n
+    restart: unless-stopped
+    depends_on:
+      rechte-init:
+        condition: service_completed_successfully
+    # bringt KI4KI_API_KEY herein - die Ingest-Workflows brauchen ihn fuer den
+    # Upload zu AnythingLLM ("=Bearer {{$env.KI4KI_API_KEY}}")
+    env_file:
+    - ./.secrets.n8n.env
+    ports:
+    - "5678:5678"
+    environment:
+    - N8N_ENABLE_EXECUTE_COMMAND=true
+    # Ohne das geht console.log aus einem Code-Baustein NUR in die
+    #   Browser-Konsole (n8n-Doku: Vorgabe false). Die beiden Meldungen,
+    #   die Ablaufplan 1 schon immer schrieb ('[Sperre] ...', '... zu
+    #   verarbeiten'), waren deshalb im Betrieb nie zu sehen - und die
+    #   Leerlauf-Meldung waere es auch nicht.
+    - CODE_ENABLE_STDOUT=true
+    # ohne das kann der Workflow $env.KI4KI_API_KEY nicht lesen -> Upload 401
+    - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+    # n8n 2.31 sperrt den executeCommand-Node sonst per Default (dann steht
+    # "Install this node to use it"). Leere Ausschlussliste = nichts sperren.
+    - NODES_EXCLUDE=[]
+    - N8N_RESTRICT_FILE_ACCESS_TO=/files
+    # ohne das blockt n8n den Login ueber http:// - betrifft JEDEN ohne HTTPS
+    - N8N_SECURE_COOKIE=false
+    # Binaerdaten auf die Platte statt in den Arbeitsspeicher: 1.171 PDFs
+    # sind 8,9 GB und sprengten den Node-Speicher
+    - N8N_DEFAULT_BINARY_DATA_MODE=filesystem
+    # "n8n raeumt doch ab Werk auf" stimmt - aber erst bei 10.000
+    #   Ausfuehrungen oder 336 Stunden. Gemessen auf dem Server lagen
+    #   8.355 Ausfuehrungsordner mit 116,8 GB in
+    #   /home/node/.n8n/storage/workflows/1DKWgDbdCiwa25E1: unter dem
+    #   Werks-Deckel, also hat er nie gegriffen. Danach /dev/sda3 bei
+    #   100 % und "ENOSPC: no space left on device, mkdir
+    #   .../executions/59564".
+    #
+    # DIE RECHNUNG (alles gemessene Zahlen):
+    #   vorher   5.837 Dateien = 18 GB je Durchgang, 1.440 Durchgaenge am
+    #            Tag  ->  rund 25 TB taeglich. Eine 251-GB-Platte ist damit
+    #            nach etwa einer Viertelstunde Dauerlauf voll.
+    #   nachher  25 Dateien zu 4,22 MB = rund 106 MB je Durchgang MIT
+    #            Arbeit; Leerlaeufe lesen null, weil der Lade-Baustein
+    #            jetzt hinter der Sperre steht.
+    #
+    # MAX_COUNT IST KEIN BYTE-DECKEL. Er zaehlt Durchgaenge. Gegen
+    #   einen einzelnen 7,71-GB-Durchgang hilft er nicht, und 200 x 7,71 GB
+    #   waeren 1,5 TB - die gibt es nicht. Was wirklich deckelt, ist
+    #   MAX_AGE: bei gemessenen 34-49 Dokumenten je Stunde passen in 48
+    #   Stunden hoechstens 49 x 48 = 2.352 Dokumente, und die 2.352
+    #   schwersten Dateien des Bestands wiegen zusammen 27,3 GB. Das ist
+    #   die harte Obergrenze eines 48-Stunden-Fensters - ebenfalls unter
+    #   39 GB. 2.352 / 25 = 95 volle Durchgaenge: MAX_COUNT=200 wird im
+    #   Alltag also gar nicht erst erreicht, er ist der Notnagel fuer den
+    #   Fall, dass der Durchsatz springt.
+    # WAECHST DER BESTAND ODER DER DURCHSATZ, muss MAX_AGE runter (24
+    #   statt 48 halbiert das Fenster), NICHT MAX_COUNT. Und ein einzelner
+    #   schwerer Durchgang bleibt ungedeckelt: mit der Schonfrist von einer
+    #   Stunde und rund zwei vollen Durchgaengen je Stunde haengen
+    #   hoechstens drei davon gleichzeitig in der Schwebe, also rund 23 GB
+    #   Spitze. Das passt heute - man muss es nur wissen.
+    #
+    # Erst das HARTE Loeschen gibt den Platz frei. Das Vormerken
+    #   (SOFT) markiert nur; bis dahin liegen die Binaerdaten weiter da.
+    #   Bei Werkseinstellung 60/15 Minuten haengen so bis zu 75 Minuten
+    #   Durchgaenge in der Schwebe - gedeckelt wird deshalb auch der Takt.
+    # Zusaetzlich gilt die Schonfrist EXECUTIONS_DATA_HARD_DELETE_BUFFER
+    #   (ab Werk 1 Stunde): Was juenger ist, wird nie geloescht, damit man
+    #   einen frischen Fehler noch ansehen kann. Bleibt so.
+    # NICHT EXECUTIONS_DATA_SAVE_ON_SUCCESS=none. Das waere der
+    #   billigste Weg, spart aber genau die Ansicht weg, auf die das
+    #   claim.log verweist ("Grund: siehe ... die n8n-Ausfuehrungen
+    #   (Port 5678)"). Aufgeraeumt wird, nicht abgeschaltet.
+    - EXECUTIONS_DATA_PRUNE=${EXECUTIONS_DATA_PRUNE:-true}
+    # Hoechstalter in STUNDEN (ab Werk 336 = 14 Tage)
+    - EXECUTIONS_DATA_MAX_AGE=${EXECUTIONS_DATA_MAX_AGE:-48}
+    # Hoechstzahl aufbewahrter Ausfuehrungen (ab Werk 10.000)
+    - EXECUTIONS_DATA_PRUNE_MAX_COUNT=${EXECUTIONS_DATA_PRUNE_MAX_COUNT:-200}
+    # Takt in MINUTEN: vormerken (ab Werk 60) und wirklich loeschen (ab Werk 15)
+    - EXECUTIONS_DATA_PRUNE_SOFT_DELETE_INTERVAL=${EXECUTIONS_DATA_PRUNE_SOFT_DELETE_INTERVAL:-15}
+    - EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL=${EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL:-5}
+    - NODE_OPTIONS=--max-old-space-size=8192
+    # keine Nutzungsdaten nach draussen
+    - N8N_DIAGNOSTICS_ENABLED=false
+    - N8N_VERSION_NOTIFICATIONS_ENABLED=false
+    # Kein zweiter Login: Die "Set up owner account"-Wand auf :5678 richtet
+    # start.sh automatisch mit DEMSELBEN Admin-Passwort ein (POST
+    # /rest/owner/setup). n8n ist eine interne Maschine - Partner brauchen den
+    # Editor nie; die Aufnahme laeuft ueber einen offenen Webhook, ohne Login.
+    # (Der fruehere Schalter N8N_USER_MANAGEMENT_DISABLED wirkt ab n8n 2.31
+    #  nicht mehr - deshalb der Weg ueber start.sh.)
+    # Zeitzone: sonst schreibt n8n die Zeitstempel (z.B. in aussortiert.log)
+    # in der Container-Voreinstellung (UTC/US) - das verwirrt, weil es nicht
+    # zur Server-Uhr passt. TZ steuert die Uhr fuer new Date() in Code-Nodes,
+    # GENERIC_TIMEZONE den Zeitplan-Ausloeser. Standard deutsche Zeit,
+    # ueberschreibbar per .env (z.B. TZ=Europe/Vienna) fuer Partner anderswo.
+    - TZ=${TZ:-Europe/Berlin}
+    - GENERIC_TIMEZONE=${TZ:-Europe/Berlin}
+    #   KI4KI_BILDBESCHREIBUNG=an.
+    - KI4KI_BILDBESCHREIBUNG=${KI4KI_BILDBESCHREIBUNG:-aus}
+    - KI4KI_FORMELN=${KI4KI_FORMELN:-aus}
+    - KI4KI_MASSENLAUF_AB=${KI4KI_MASSENLAUF_AB:-6}
+    # Dateien je Durchgang der Aufnahme
+    - KI4KI_MENGE_JE_LAUF=${KI4KI_MENGE_JE_LAUF:-25}
+    - KI4KI_CLAIM_MINUTEN=${KI4KI_CLAIM_MINUTEN:-180}
+    # - Quelldatei groesser als das: nicht wandeln, parken.
+    - KI4KI_MAX_DATEI_MB=${KI4KI_MAX_DATEI_MB:-40}
+    # - Summe der Quelldateien einer Charge (mindestens eine Datei geht immer).
+    - KI4KI_MAX_PAKET_MB=${KI4KI_MAX_PAKET_MB:-150}
+    # - Gewandelter Text groesser als das: nicht hochladen, parken.
+    - KI4KI_MAX_TEXT_MB=${KI4KI_MAX_TEXT_MB:-20}
+    # - Summe der gewandelten Texte, die ein Durchgang hochlaedt. Der Rest
+    #   bleibt in input/ fuer den naechsten Durchgang (mindestens eine Datei).
+    - KI4KI_MAX_PAKET_TEXT_MB=${KI4KI_MAX_PAKET_TEXT_MB:-30}
+    # - Schleifenbremse: Nach einem abgebrochenen Durchgang werden seine
+    #   Dateien EINZELN versucht; wer so oft ALLEIN abbricht, wird geparkt
+    #   ("Durchgang abgebrochen"). Dieselbe Zahl gilt fuer voruebergehende
+    #   Stoerungen der Texterkennung ("Texterkennung voruebergehend gestoert").
+    - KI4KI_MAX_VERSUCHE=${KI4KI_MAX_VERSUCHE:-2}
+    # - Pause nach einer voruebergehenden Stoerung der Texterkennung, in
+    #   Minuten (0 = aus, hoechstens 60). Ohne Sperre - doku/BETRIEB.md 5.2.
+    - KI4KI_STOERUNG_PAUSE_MIN=${KI4KI_STOERUNG_PAUSE_MIN:-5}
+    - KI4KI_ENTLADEN_AB=${KI4KI_ENTLADEN_AB:-10}
+    # Vorgabe = OLLAMA_MODEL_PREF von anythingllm weiter unten. Wer das
+    #   Chatmodell dort wechselt, zieht es hier mit (aufnahmetest 19q prueft).
+    - KI4KI_CHATMODELL=${KI4KI_CHATMODELL:-qwen3.8:latest}
+    # Was die Aufnahme selbst ruft, wird NIE entladen: Bildbeschreibung
+    #   (Ablaufplan 2), Verschlagwortung (Ablaufplan 1), Einbettung
+    #   (EMBEDDING_MODEL_PREF). Ist das Chatmodell eines davon, bleibt es.
+    - KI4KI_AUFNAHME_MODELLE=${KI4KI_AUFNAHME_MODELLE:-gemma4:12b,gemma4:e2b,bge-m3:latest}
+    volumes:
+    - n8n-daten:/home/node/.n8n
+    - ./dokumente:/files/dokumente
+    - austausch:/files/processed
+    - austausch-json:/files/json
+    - austausch-md:/files/anythingllm
+
+  # --- Oberflaeche + Wissensspeicher ---------------------------------------
+  anythingllm:
+    image: mintplexlabs/anythingllm@sha256:9a87bca983e688db2a11a0ed3290daa16c4b67556617ae77325c9d12c6a37c25
+    container_name: ki4ki-anythingllm
+    restart: unless-stopped
+    env_file:
+    - ./.secrets.env
+    environment:
+    - STORAGE_DIR=/app/server/storage
+    - LLM_PROVIDER=ollama
+    - OLLAMA_BASE_PATH=http://nothink-proxy:11435
+    - OLLAMA_MODEL_PREF=qwen3.8:latest
+    - OLLAMA_KEEP_ALIVE_TIMEOUT=14400
+    # OHNE DAS SIEHT DAS MODELL NUR DIE ERSTE FUNDSTELLE.
+    # AnythingLLM teilt das Fenster fest auf: 15 % Systemteil, 70 % Frage,
+    # 15 % Verlauf. Die gefundenen Textstellen landen im Systemteil. Bei der
+    # Voreinstellung blieben dafuer ~690 Einheiten - eine einzelne Stelle ist
+    # bis 3.000 Zeichen lang. Alles ab der zweiten wurde abgeschnitten, ohne
+    # dass es irgendwo auffiel. Gemessen: 1 statt 3 zitierte Arbeiten.
+    # Obergrenze ist die Grafikkarte, nicht die Software - siehe LIESMICH.
+    - OLLAMA_MODEL_TOKEN_LIMIT=65536
+    # sonst springt der Chat bei lokalen Modellen von selbst in den
+    # Agent-Modus - dort gibt es KEINE Quellenangaben. Der Wert ist eine
+    # Liste von Anbieter-Kuerzeln, kein Schalter: "all" waere wirkungslos.
+    - PROVIDER_DISABLE_NATIVE_TOOL_CALLING=ollama
+    - EMBEDDING_ENGINE=ollama
+    - EMBEDDING_BASE_PATH=http://ollama:11434
+    - EMBEDDING_MODEL_PREF=bge-m3:latest
+    - EMBEDDING_MODEL_MAX_CHUNK_LENGTH=3000
+    - OLLAMA_EMBEDDING_BATCH_SIZE=8
+    - VECTOR_DB=lancedb
+    - DISABLE_TELEMETRY=true
+    volumes:
+    - anythingllm-daten:/app/server/storage
+    # kein veroeffentlichter Anschluss: der Zugang laeuft ueber die
+    # Belegpruefung, damit niemand versehentlich daran vorbeigeht
+
+  # --- Belegpruefung: sitzt VOR AnythingLLM ---------------------------------
+  pruef-proxy:
+    build: ./pruef-proxy
+    image: ki4ki-pruef-proxy:1
+    container_name: ki4ki-pruef-proxy
+    restart: unless-stopped
+    ports:
+    - "3001:3001"
+    # bringt KI4KI_API_KEY herein - fuer die Selbstheilung neu angelegter
+    # Bereiche (siehe KI4KI_BEREICH_HEILEN weiter unten)
+    env_file:
+    - ./.secrets.n8n.env
+    environment:
+    - KI4KI_ZIEL=http://anythingllm:3001
+    - KI4KI_POSITIVLISTE=sperren
+    - KI4KI_AUFFANGNETZ=${KI4KI_AUFFANGNETZ:-1}
+    - KI4KI_E2B_ANTWORT=${KI4KI_E2B_ANTWORT:-1}
+    - KI4KI_MODELL_ANZEIGE=${KI4KI_MODELL_ANZEIGE:-1}
+    - KI4KI_NENNUNG_TILGEN=${KI4KI_NENNUNG_TILGEN:-1}
+    - KI4KI_ALLGEMEIN_FACHFRAGE=${KI4KI_ALLGEMEIN_FACHFRAGE:-0}
+    - KI4KI_BELEGRUNDE=${KI4KI_BELEGRUNDE:-1}
+    - KI4KI_BELEGLESER=${KI4KI_BELEGLESER:-1}
+    # Jeder NEU angelegte Arbeitsbereich (per Skript ODER per Klick in der
+    #   Oberflaeche) bekommt automatisch die gepruef-ten Werte: Prompt, Modus
+    #   "query", topN/Schwelle/Verlauf/Temperatur. So ist er von Geburt an
+    #   beleg-faehig. BESTEHENDE Bereiche werden nie angefasst. =0 schaltet ab.
+    - KI4KI_BEREICH_HEILEN=${KI4KI_BEREICH_HEILEN:-1}
+    - KI4KI_SYSTEMPROMPT=/systemprompt.txt
+    # fuer Zusammenfassungen ganzer Dokumente: am Suchweg vorbei,
+    # DIREKT an Ollama (nicht nothink, Trichter-Entwurf 0.1)
+    - KI4KI_MODELL=http://ollama:11434/api/chat
+    - KI4KI_NETZ_URL=${KI4KI_NETZ_URL:-http://ollama:11434/api/chat}
+    - KI4KI_MODELL_NAME=gemma4:12b
+    #   Die Rechnung von oben ist nicht falsch geworden - sie wurde
+    #     nur falsch GELESEN, auch von mir. Die 380 s sind der
+    #     schlimmste Fall ueber FUENF Werkzeugrunden, nicht die Zeit fuer
+    #     eine Antwort. Eine einzelne volle Antwort kostet bei den
+    #     gemessenen 53,9 Token/s rund 76 s statt 38 s. Das ist der
+    #     tatsaechliche Preis, und der ist bezahlbar.
+    #
+    #   Der schlimmste Fall ist weiterhin 380 s. Er wird aber von
+    #     zwei Seiten begrenzt: KI4KI_GESPRAECH_BUDGET (300 s, geprueft
+    #     zwischen den Runden, gespraech.py:578) und der Zeitgrenze
+    #     unten. Und Werkzeugrunden schreiben kurze Antworten - der
+    #     Deckel greift praktisch nur beim letzten Zug, dem eigentlichen
+    #     Text.
+    - KI4KI_ANTWORT_TOKEN=${KI4KI_ANTWORT_TOKEN:-2048}
+    - KI4KI_GESPRAECH_TIMEOUT=${KI4KI_GESPRAECH_TIMEOUT:-600}
+    - KI4KI_BESTAND=/daten/bestand/documents
+    - KI4KI_PDFS=/daten/pdfs
+    - KI4KI_SEITENSPEICHER=/daten/pruefung/seitenspeicher
+    # PDFs je Minute, die das Vorwaermen neu liest. Einmal nach dem
+    # Einspielen in der .env hoch setzen (z. B. 3000), Fuellauf ~1 h, dann
+    # die Zeile wieder loeschen.
+    - KI4KI_VORWAERMEN_JE_MINUTE=${KI4KI_VORWAERMEN_JE_MINUTE:-3}
+    # Wohin der Hochladen-Knopf schreibt. Derselbe Ordner, den n8n
+    # als /files/dokumente liest - so landet beides an derselben Stelle.
+    - KI4KI_EINGANG=/daten/eingang
+    - KI4KI_GEDAECHTNIS=/daten/pruefung/geprueft.json
+    # Das faelschungssichere Antwort-Protokoll (Audit-Trail) ins Daten-Volume:
+    # Vorher lag es im Container unter /app/.protokoll und war bei jedem
+    # Neubau des Proxys (jedes aktualisiere.sh) WEG - fuer einen Nachweis
+    # untragbar. Schluessel liegen mit im Ordner und ueberleben so ebenfalls.
+    - KI4KI_PROTOKOLL=/daten/pruefung/protokoll
+    - KI4KI_THREAD_NACHTRAG=/daten/pruefung/thread-nachtrag.json
+    - KI4KI_THREAD_ARBEITET=/daten/pruefung/thread-arbeitet.json
+    - KI4KI_ZUGANG_SCHLUESSEL=/daten/pruefung/zugang-schluessel
+    - KI4KI_DOKZUGANG=/daten/pruefung/dokzugang.json
+    - KI4KI_ZUGANG_PRUEFEN=${KI4KI_ZUGANG_PRUEFEN:-60}
+    - KI4KI_WORTVERZEICHNIS=/daten/pruefung/wortverzeichnis.json
+    - KI4KI_ZUSAMMENFASSUNGEN=/daten/pruefung/zusammenfassungen
+    # Faden-Gedaechtnis (welches Dokument je Gespraechsfaden Thema ist):
+    # dauerhaft, ueberlebt Updates.
+    - KI4KI_FADEN_GEDAECHTNIS=/daten/pruefung/faden-gedaechtnis.json
+    # Loesch-Wache: PDF nach <bereich>/loeschen/ legen -> Dokument wird
+    # ueberall entfernt (Arbeitsbereiche, System, Katalog, Vormerkliste,
+    # Archiv-PDF), Protokoll in <bereich>/loeschen.log. Nur dieser Ordner
+    # loest Loeschen aus. Abschaltbar mit 0.
+    - KI4KI_LOESCHEN=${KI4KI_LOESCHEN:-1}
+    - TZ=${TZ:-Europe/Berlin}
+    # Weg zum Menschen (GESPRAECH-ANFORDERUNGEN §1.14): Name/Mail des
+    # Verantwortlichen, erscheint bei "steht nicht drin" und Anlage-Fragen.
+    # Leer = kein Hinweis. Beispiel in .env: KI4KI_KONTAKT=Max Mustermann, m.mustermann@institut.de
+    - KI4KI_KONTAKT=${KI4KI_KONTAKT:-}
+    # K2/K5: Wer /kpi und /rueckmeldungen sehen darf (Kontonamen, kommagetrennt).
+    # Bewusst NICHT an die Adminrolle gekoppelt (siehe Protokollkonzept).
+    - KI4KI_PROTOKOLL_EINSICHT=${KI4KI_PROTOKOLL_EINSICHT:-admin}
+    # Zusaetzlich jeder AnythingLLM-Administrator (0 = nur die Liste oben)
+    - KI4KI_EINSICHT_ADMINS=${KI4KI_EINSICHT_ADMINS:-1}
+    # Aufbewahrung des Pruefprotokolls in Tagen
+    - KI4KI_PROTOKOLL_TAGE=${KI4KI_PROTOKOLL_TAGE:-90}
+    # IBAN, Kontonummer, BLZ und BIC in Antworten ausblenden (1 = an; Ersatztext noch nicht freigegeben)
+    - KI4KI_BANKDATEN_AUSBLENDEN=${KI4KI_BANKDATEN_AUSBLENDEN:-0}
+    # Das Modell glaettet den Rollen-Absatz aus den drei Feldern (0 = Vorlage woertlich)
+    - KI4KI_ROLLE_GLAETTEN=${KI4KI_ROLLE_GLAETTEN:-1}
+    # KI4KI_ABSICHT_MODELL=0 in der .env schaltet auf den Regel-Router zurueck.
+    - KI4KI_ABSICHT_MODELL=${KI4KI_ABSICHT_MODELL:-1}
+    - KI4KI_ABSICHT_MODELL_NAME=${KI4KI_ABSICHT_MODELL_NAME:-gemma4:12b}
+    - KI4KI_GESPRAECH=${KI4KI_GESPRAECH:-1}
+    - KI4KI_GESPRAECH_MODELL=${KI4KI_GESPRAECH_MODELL:-gemma4:12b}
+    #   KI4KI_GESPRAECH_TIMEOUT=${KI4KI_GESPRAECH_TIMEOUT:-240}. Die
+    - KI4KI_GESPRAECH_RUNDEN=${KI4KI_GESPRAECH_RUNDEN:-5}
+    #   - auch die Chatfragen hingen. Neustart von Ollama + 12b loeste es.
+    #   Warum e2b haengt, ist ungeklaert. Erst klaeren, dann wieder e2b.
+    - KI4KI_DECKBLATT_MODELL=${KI4KI_DECKBLATT_MODELL:-gemma4:12b}
+    - KI4KI_KONTEXTFENSTER=${KI4KI_KONTEXTFENSTER:-65536}
+    - KI4KI_GESPRAECH_BUDGET=${KI4KI_GESPRAECH_BUDGET:-300}
+    #   KI4KI_FRIST_AN=0 schaltet die Frist ab (Deckel und werkzeuglose
+    #   Schlusszuege bleiben).
+    - KI4KI_FRIST_AN=${KI4KI_FRIST_AN:-1}
+    - KI4KI_FRAGE_FRIST=${KI4KI_FRAGE_FRIST:-240}
+    # Ein ganzes Dokument zusammenfassen darf laenger dauern (mehrere Teile).
+    - KI4KI_FRIST_ZUSAMMENFASSUNG=${KI4KI_FRIST_ZUSAMMENFASSUNG:-600}
+    # Immer frei fuer Belegpruefung und Senden / fuer die Schlussantwort.
+    - KI4KI_ABSCHLUSS_RESERVE=${KI4KI_ABSCHLUSS_RESERVE:-10}
+    - KI4KI_SCHLUSSZUG=${KI4KI_SCHLUSSZUG:-60}
+    - KI4KI_SCHLUSS_WERKZEUGE=${KI4KI_SCHLUSS_WERKZEUGE:-1}
+    - KI4KI_LEBENSZEICHEN=${KI4KI_LEBENSZEICHEN:-5}
+    # Deckel: Werkzeuge je Modellantwort / je Frage (inkl. Vorwissen).
+    - KI4KI_WERKZEUGE_JE_ANTWORT=${KI4KI_WERKZEUGE_JE_ANTWORT:-3}
+    - KI4KI_WERKZEUGE_JE_FRAGE=${KI4KI_WERKZEUGE_JE_FRAGE:-6}
+    - KI4KI_VEKTOR_START=${KI4KI_VEKTOR_START:-1}
+    # Vektorplaetze je Bestandssuche (von sechs), Treffer der Vektorsuche, Mindestaehnlichkeit.
+    - KI4KI_VEKTOR_PLAETZE=${KI4KI_VEKTOR_PLAETZE:-4}
+    - KI4KI_VEKTOR_TOPN=${KI4KI_VEKTOR_TOPN:-12}
+    - KI4KI_VEKTOR_SCHWELLE=${KI4KI_VEKTOR_SCHWELLE:-0.25}
+    - KI4KI_ZWISCHENSPEICHER=/daten/pruefung/vorauswahl.pickle
+    - KI4KI_BESTAND_ZUSATZ=/daten/pruefung/bestand_zusatz.json
+    # Eine Zeile Zahlen je Frage, OHNE Inhalt (Trichter-Entwurf 0.6).
+    #   Auswertung: docker exec -i ki4ki-pruef-proxy python3 - < pruef-proxy/messvergleich.py
+    - KI4KI_MESSUNG=/daten/pruefung/messung.jsonl
+    # Der Katalog (Titel/Verfasser/Jahr je Dokument) - dauerhaft im
+    # Daten-Volume, nicht im Abbild: Was das Modell vom Deckblatt liest,
+    # muss einen Neubau des Containers ueberleben.
+    - KI4KI_BESTANDSINDEX=/daten/pruefung/bestandsindex.json
+    # Gruppe des Server-Nutzers (aus .env): neu angelegte Bereichs-Ordner
+    # bekommen 1000:<Gruppe> + setgid, damit Mensch UND n8n schreiben.
+    - KI4KI_GID=${KI4KI_GID:-1000}
+    # Beim Hochladen ueber die Oberflaeche die Aufnahme direkt anstossen.
+    # Hier ist n8n der einzige Weg: Es gibt weder Waechter noch Zyklus,
+    # eine Anstoss-Datei wuerde niemand lesen.
+    - KI4KI_AUFNAHME_HAKEN=http://n8n:5678/webhook/ki4ki-aufnahme
+    volumes:
+    - anythingllm-daten:/daten/bestand:ro
+    - ./dokumente:/daten/pdfs:ro
+    # Zweiter, SCHREIBBARER Weg in denselben Ordner - nur fuer den
+    # Hochladen-Knopf der Oberflaeche. Ohne ihn kann der Proxy die Datei
+    # nirgends ablegen, und der Upload-Weg ist tot.
+    - ./dokumente:/daten/eingang
+    - pruefdaten:/daten/pruefung
+    - austausch-md:/daten/mdablage
+    # den gepruef-ten Systemprompt lesbar machen (fuer die Selbstheilung)
+    - ./systemprompt.txt:/systemprompt.txt:ro
+    # Die Wortlisten von der Platte, nicht aus dem Abbild: So wirkt eine
+    # Aenderung an ~/ki4ki/pruef-proxy/wortlisten.txt SOFORT (die Datei
+    # wird bei jeder Frage auf ihren Zeitstempel geprueft) - ohne Neubau,
+    # ohne Neustart. Faellt der Mount weg, greift die Kopie im Abbild.
+    - ./pruef-proxy/wortlisten.txt:/app/wortlisten.txt:ro
+    depends_on:
+    - anythingllm
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3001/pruef-status', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+
+  # --- Markdown-Erzeugung: von n8n aufgerufen -------------------------------
+  # Die Logik liegt nur einmal vor (mk_md.py) und wird von zwei Seiten
+  # benutzt: von der Verarbeitungskette direkt und von n8n ueber diesen
+  # Dienst. Ohne ihn muesste n8n dieselbe Umformung nachbauen - und wuerde
+  # bei jeder Verbesserung zurueckfallen.
+  # --- Office nach PDF (Phase 0) ------------------------------------------
+  # Word/PowerPoint werden VOR Docling nach PDF gewandelt: eine Folie wird
+  # eine Seite, Fundstellen-Links und Markierungen zeigen ins Original.
+  # Die PDF landet neben dem Original im Archiv des Bereichs. Excel/CSV
+  # bleiben Tabellen (Spaltenbedeutung!). Kein veroeffentlichter Anschluss.
+  office-dienst:
+    build: ./office-dienst
+    image: ki4ki-office:1
+    container_name: ki4ki-office
+    restart: unless-stopped
+    environment:
+    - KI4KI_GID=${KI4KI_GID:-1000}
+    volumes:
+    - ./dokumente:/files/dokumente
+
+  mkmd-dienst:
+    build: ./mkmd-dienst
+    image: ki4ki-mkmd:1
+    container_name: ki4ki-mkmd
+    restart: unless-stopped
+    environment:
+    - KI4KI_PDFS=/daten/pdfs
+    volumes:
+    - ./dokumente:/daten/pdfs:ro
+
+volumes:
+  modelle:
+  docling-modelle:
+  n8n-daten:
+  anythingllm-daten:
+  pruefdaten:
+  austausch:
+  austausch-json:
+  austausch-md:

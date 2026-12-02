@@ -1,0 +1,1067 @@
+{
+  "updatedAt": "2026-07-25T00:12:20.000Z",
+  "createdAt": "2026-07-25T00:08:59.490Z",
+  "id": "uK5WCYhjVqPawcvP",
+  "name": "Dateien in JSON umwandeln",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://docling:5001/v1/convert/file",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "to_formats",
+              "value": "md"
+            },
+            {
+              "name": "to_formats",
+              "value": "={{ ((($env.KI4KI_BILDBESCHREIBUNG || 'aus') === 'aus') ? 'text' : 'json') }}"
+            },
+            {
+              "name": "image_export_mode",
+              "value": "placeholder"
+            },
+            {
+              "name": "do_formula_enrichment",
+              "value": "={{ ($json.massenlauf === true || $json.massenlauf === 'true') ? 'false' : ((($env.KI4KI_FORMELN || 'aus') === 'aus') ? 'false' : 'true') }}"
+            },
+            {
+              "name": "do_table_structure",
+              "value": "true"
+            },
+            {
+              "name": "table_mode",
+              "value": "accurate"
+            },
+            {
+              "name": "md_page_break_placeholder",
+              "value": "[[SEITE]]"
+            },
+            {
+              "name": "do_picture_description",
+              "value": "={{ ((($env.KI4KI_BILDBESCHREIBUNG || 'aus') === 'aus') ? 'false' : 'true') }}"
+            },
+            {
+              "name": "do_picture_classification",
+              "value": "true"
+            },
+            {
+              "name": "picture_description_area_threshold",
+              "value": "0.01"
+            },
+            {
+              "name": "picture_description_custom_config",
+              "value": "{\n  \"prompt\": \"Beschreibe diese Abbildung aus einem technischen Fachtext. Antworte AUSSCHLIESSLICH auf Deutsch und beginne mit den Worten 'Die Abbildung zeigt'. Nenne, was dargestellt ist, die Beschriftungen der Achsen mit ihren Einheiten und die erkennbaren Zahlenwerte. Bei Diagrammen: beschreibe den Verlauf der Kurven und nenne Anfangs-, End- und Extremwerte. Bei technischen Zeichnungen: nenne die bezeichneten Bauteile und die eingetragenen Masse. Bei Fotografien und Mikroskopaufnahmen: beschreibe das Werkstueck, erkennbare Fehler oder Strukturen und den Massstab, sofern angegeben. Wenn du etwas nicht sicher lesen kannst, sage das, statt zu raten.\",\n  \"generation_config\": {\n    \"max_new_tokens\": 600,\n    \"do_sample\": false\n  },\n  \"engine_options\": {\n    \"engine_type\": \"api_ollama\",\n    \"url\": \"http://nothink-proxy:11435/v1/chat/completions\",\n    \"timeout\": 600,\n    \"concurrency\": 1,\n    \"params\": {\n      \"model\": \"gemma4:12b\",\n      \"max_tokens\": 2000\n    }\n  },\n  \"model_spec\": {\n    \"name\": \"gemma4-12b\",\n    \"default_repo_id\": \"gemma4:12b\",\n    \"prompt\": \"Beschreibe diese Abbildung aus einem technischen Fachtext. Antworte AUSSCHLIESSLICH auf Deutsch und beginne mit den Worten 'Die Abbildung zeigt'. Nenne, was dargestellt ist, die Beschriftungen der Achsen mit ihren Einheiten und die erkennbaren Zahlenwerte. Wenn du etwas nicht sicher lesen kannst, sage das, statt zu raten.\",\n    \"response_format\": \"plaintext\",\n    \"max_new_tokens\": 600,\n    \"temperature\": 0.0,\n    \"api_overrides\": {\n      \"api_ollama\": {\n        \"params\": {\n          \"model\": \"gemma4:12b\",\n          \"max_tokens\": 2000\n        }\n      }\n    }\n  },\n  \"picture_area_threshold\": 0.01,\n  \"classification_allow\": null,\n  \"classification_deny\": null\n}"
+            },
+            {
+              "name": "ocr_preset",
+              "value": "easyocr"
+            },
+            {
+              "name": "ocr_lang",
+              "value": "de"
+            },
+            {
+              "name": "ocr_lang",
+              "value": "en"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "cce38375-887f-43ad-936e-706ec5d0bcc8",
+      "name": "Docling PDF-Extraktion",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "options": {
+          "delimiter": ",",
+          "headerRow": true,
+          "includeEmptyCells": true,
+          "fromLine": 2
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        192
+      ],
+      "id": "8fbada4f-cd87-4f0d-b7db-4bcffe3897dd",
+      "name": "Extract from File",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "operation": "html",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        384
+      ],
+      "id": "e7a6dc67-64cd-4ae6-897c-c4fa5f156aea",
+      "name": "Extract from File1",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        576
+      ],
+      "id": "863d5c2d-c524-4b49-a808-26e23f6ef5e0",
+      "name": "Extract from File2",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        768
+      ],
+      "id": "45ec3cc1-3683-4850-87bb-04fb2779406d",
+      "name": "Extract from File3",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f8d72016-b724-4d1c-8cc8-137d53a70978",
+              "leftValue": "={{ $json.fileExtension }}",
+              "rightValue": "pdf",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -896,
+        16
+      ],
+      "id": "b1e6281c-6da5-4464-9816-4c4270bc871e",
+      "name": "If",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cd927e6a-1865-4134-a20b-a9c7f9b5d568",
+              "leftValue": "={{ $json.fileExtension }}",
+              "rightValue": "csv",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -720,
+        208
+      ],
+      "id": "ee746176-e694-4195-b38f-4e9862ce71ce",
+      "name": "If1",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8580c9c4-4387-4007-b260-a1fa1fbf9552",
+              "leftValue": "={{ $json.fileExtension }}",
+              "rightValue": "html",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -560,
+        400
+      ],
+      "id": "4d469734-8fdd-4345-89ce-1dce6ee4ceb1",
+      "name": "If2",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "7306e3f1-3a2c-4f81-ab9f-c0ca4a3318be",
+              "leftValue": "={{ $json.fileExtension }}",
+              "rightValue": "excel",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -384,
+        592
+      ],
+      "id": "70ee748c-1839-4056-95ae-802d648fe7ac",
+      "name": "If3",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "fa844496-f601-4a18-b630-b5cd2f70cae2",
+              "leftValue": "={{ $json.fileExtension }}",
+              "rightValue": "txt",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -224,
+        784
+      ],
+      "id": "60f733e4-c9ad-4998-8b54-099a15869295",
+      "name": "If4",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        368,
+        336
+      ],
+      "id": "31574f36-6f0b-41d8-9ce7-8d082e809347",
+      "name": "Merge",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "fileExtension",
+              "type": "any"
+            },
+            {
+              "name": "massenlauf",
+              "type": "boolean"
+            },
+            {
+              "name": "lauf",
+              "type": "any"
+            }
+          ]
+        }
+      },
+      "id": "3d30b501-7b04-46fb-8350-42d04cb7dd94",
+      "typeVersion": 1.1,
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "position": [
+        -1104,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Docling liefert JSON; der restliche Workflow erwartet den Text in $json.data.\n//\n// --- BILDBESCHREIBUNG KENNZEICHNEN ---\n//   KI4KI_BILDBESCHREIBUNG=an). Ohne JSON bleibt der Text unveraendert.\nconst _BB_KOPF = '<!-- bildbeschreibung';\nconst _BB_ENDE = '<!-- /bildbeschreibung -->';\nconst _BB_BILD = '<!-- image -->';\nconst _BB_NAEHE = 500;\nconst _bbNummer = (u) => {\n  const m = (typeof u === 'string') ? /^\\s*(?:Bild|Abbildung|Abb\\.?|Figure|Fig\\.?)\\s*(\\d{1,3}(?:[.\\-–]\\d{1,3}){0,3})(?![.\\-–]?[\\dA-Za-z])/i.exec(u) : null;\n  return m ? m[1].replace(/[\\-–]/g, '.') : null;\n};\nconst _bbAnfang = (bild, seite) => {\n  let angaben = '';\n  if (typeof bild === 'string' && /^\\d{1,3}(?:\\.\\d{1,3}){0,3}$/.test(bild)) angaben += ' bild=\"' + bild + '\"';\n  if (Number.isInteger(seite) && seite > 0) angaben += ' seite=\"' + seite + '\"';\n  return _BB_KOPF + angaben + ' -->';\n};\nconst _bildbeschreibungen = (inhalt) => {\n  if (typeof inhalt === 'string') { try { inhalt = JSON.parse(inhalt); } catch (e) { return []; } }\n  if (!inhalt || typeof inhalt !== 'object' || Array.isArray(inhalt)) return [];\n  const texte = inhalt.texts || [];\n  const aus = [];\n  for (const bild of (inhalt.pictures || [])) {\n    let text = null;\n    for (const a of ((bild && bild.annotations) || [])) {\n      if (a && a.kind === 'description' && String(a.text || '').trim()) text = String(a.text).trim();\n    }\n    if (!text) {\n      const m = ((bild && bild.meta) || {}).description;\n      if (m && typeof m === 'object' && String(m.text || '').trim()) text = String(m.text).trim();\n    }\n    if (!text) continue;\n    let unterschrift = null;\n    for (const v of ((bild && bild.captions) || [])) {\n      const z = /^#\\/texts\\/(\\d+)$/.exec(String((v && v['$ref']) || ''));\n      if (z && Number(z[1]) < texte.length) unterschrift = String((texte[Number(z[1])] || {}).text || '').trim() || null;\n    }\n    let seite = null;\n    const prov = (bild && bild.prov) || [];\n    if (prov.length && prov[0] && typeof prov[0] === 'object') {\n      const s = prov[0].page_no;\n      if (Number.isInteger(s) && s > 0) seite = s;\n    }\n    aus.push({ text: text, bild: _bbNummer(unterschrift), seite: seite });\n  }\n  return aus;\n};\nconst _kennzeichnen = (md, texte) => {\n  const vorher = (s, teil, pos) => (pos - teil.length < 0 ? -1 : s.lastIndexOf(teil, pos - teil.length));\n  const imRahmen = (s, pos) => vorher(s, _BB_KOPF, pos) > vorher(s, _BB_ENDE, pos);\n  const nahAmBild = (s, a, e) => {\n    let i = s.indexOf(_BB_BILD);\n    while (i >= 0) {\n      const j = i + _BB_BILD.length;\n      const abstand = j <= a ? a - j : (i >= e ? i - e : 0);\n      if (abstand <= _BB_NAEHE) return true;\n      i = s.indexOf(_BB_BILD, i + 1);\n    }\n    return false;\n  };\n  const suchen = (s, quelle, ab) => {\n    const rx = new RegExp(quelle, 'g');\n    rx.lastIndex = ab;\n    let m;\n    while ((m = rx.exec(s)) !== null) {\n      if (!imRahmen(s, m.index) && nahAmBild(s, m.index, m.index + m[0].length)) return m;\n    }\n    return null;\n  };\n  let gesetzt = 0, fehlend = 0, ab = 0;\n  for (const eintrag of (texte || [])) {\n    const angabe = (eintrag && typeof eintrag === 'object') ? eintrag : { text: eintrag };\n    const text = angabe.text;\n    if (typeof text !== 'string' || !text.trim()) continue;\n    const kopf = _bbAnfang(angabe.bild, angabe.seite);\n    const quelle = text.trim().split(/\\s+/)\n      .map(w => w.replace(/[.*+?^${}()|[\\]\\\\\\/-]/g, '\\\\$&')).join('\\\\s+');\n    const m = suchen(md, quelle, ab) || suchen(md, quelle, 0);\n    if (!m) {\n      const rx = new RegExp(quelle, 'g');\n      let t, drin = false;\n      while ((t = rx.exec(md)) !== null) { if (imRahmen(md, t.index)) { drin = true; break; } }\n      if (!drin) fehlend += 1;\n      continue;\n    }\n    const a = m.index, e = m.index + m[0].length;\n    md = md.slice(0, a) + kopf + '\\n' + md.slice(a, e) + '\\n' + _BB_ENDE + md.slice(e);\n    ab = e + kopf.length + _BB_ENDE.length + 2;\n    gesetzt += 1;\n  }\n  return { md: md, gesetzt: gesetzt, fehlend: fehlend };\n};\n// --- ENDE BILDBESCHREIBUNG KENNZEICHNEN ---\n\nreturn $input.all().map(item => {\n  const j = item.json || {};\n  const doc = j.document || {};\n  const md = doc.md_content || '';\n  // Rahmen um die Bildbeschreibungen (Abschnitt oben). Nur der Text geht\n  // weiter, das Docling-JSON nicht. Scheitert das Einrahmen, geht der Text\n  // ungerahmt weiter (Zaehler -1) - die Aufnahme bricht daran nicht ab.\n  const _bb = (() => { try { return _kennzeichnen(md, _bildbeschreibungen(doc.json_content)); }\n                       catch (e) { return { md: md, gesetzt: 0, fehlend: -1 }; } })();\n  const kaputt = (j.status && j.status !== 'success') || !md.trim();\n  const gruende = (j.errors || []).slice(0, 3).map(e =>\n    (e.error_message || JSON.stringify(e)) + (e.page_no ? ' (S. ' + e.page_no + ')' : '')\n  ).join('; ');\n  const http = j.error && (j.error.message || j.error.description || String(j.error));\n  const office = (() => { try {\n    const e = $('Office nach PDF').first().json.error;\n    if (!e) return '';\n    const m = (typeof e === 'object') ? String(e.message || e.description || JSON.stringify(e)) : String(e);\n    const d = (typeof e === 'object' && typeof e.description === 'string' && m.indexOf(e.description) === -1) ? ' - ' + e.description : '';\n    return (m + d).slice(0, 300);\n  } catch (x) { return ''; } })();\n  const fehler = !kaputt ? '' : office ? ('Office-Dienst HTTP-Fehler: ' + office)\n    : ('Docling ' + (j.status || (http ? 'HTTP-Fehler' : 'ohne Status')) + ': ' + (gruende || http || 'kein Text geliefert'));\n  return { json: { data: md.trim() ? _bb.md : '', bildbeschreibungen_ungerahmt: _bb.fehlend, docling_filename: (() => { try { return $('Start').first().binary.data.fileName || doc.filename || null; } catch (e) { return doc.filename || null; } })(),\n                   seiten: (md.match(/\\[\\[SEITE\\]\\]/g) || []).length + 1,\n                   fehler: fehler, versuch: 1,\n                   // Ohne Bildbeschreibung aufgenommen? Dann auf die Vormerkliste\n                   // (Massenlauf ODER Schalter KI4KI_BILDBESCHREIBUNG=aus, der Standard).\n                   ohne_bilder: (() => { try {\n                     const ml = $('Start').first().json.massenlauf;\n                     if (ml === true || ml === 'true') return true;\n                     const bilder = String(($env && $env.KI4KI_BILDBESCHREIBUNG) || 'aus');\n                     return bilder === 'aus';\n                   } catch (e) { return true; } })() },\n           binary: (item.binary && Object.keys(item.binary).length) ? item.binary\n                   : (() => { try { return $('Office nach PDF').first().binary; } catch (e) {\n                       try { return $('Start').first().binary; } catch (e2) { return undefined; } } })() };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        0
+      ],
+      "id": "7d5d62af-b106-4b90-a182-9a70c6164fea",
+      "name": "Docling-Antwort auspacken",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1cce20c0-b364-4f4c-8609-1a98cef08f72",
+              "leftValue": "={{ $json.data }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        352,
+        0
+      ],
+      "id": "fbe85017-c072-43e9-94b7-d8f344bf79d0",
+      "name": "Text leer?",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://docling:5001/v1/convert/file",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "to_formats",
+              "value": "md"
+            },
+            {
+              "name": "do_formula_enrichment",
+              "value": "false"
+            },
+            {
+              "name": "do_table_structure",
+              "value": "true"
+            },
+            {
+              "name": "table_mode",
+              "value": "accurate"
+            },
+            {
+              "name": "md_page_break_placeholder",
+              "value": "[[SEITE]]"
+            },
+            {
+              "name": "do_picture_description",
+              "value": "false"
+            },
+            {
+              "name": "do_picture_classification",
+              "value": "false"
+            },
+            {
+              "name": "pdf_backend",
+              "value": "pypdfium2"
+            },
+            {
+              "name": "ocr_preset",
+              "value": "easyocr"
+            },
+            {
+              "name": "ocr_lang",
+              "value": "de"
+            },
+            {
+              "name": "ocr_lang",
+              "value": "en"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 3600000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        528,
+        -160
+      ],
+      "id": "5ba51270-2743-4048-b5e7-d96a331c0d64",
+      "name": "Docling Zweitversuch (pypdfium2)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Zweitversuch: Ergebnis mit dem Grund des Erstversuchs verknuepfen, damit\n// das Protokoll beide Anlaeufe nennt, falls auch dieser scheitert.\n// Docling liefert JSON; der restliche Workflow erwartet den Text in $json.data.\nreturn $input.all().map(item => {\n  const j = item.json || {};\n  const doc = j.document || {};\n  const md = doc.md_content || doc.text_content || '';\n  const kaputt = (j.status && j.status !== 'success') || !md.trim();\n  const gruende = (j.errors || []).slice(0, 3).map(e =>\n    (e.error_message || JSON.stringify(e)) + (e.page_no ? ' (S. ' + e.page_no + ')' : '')\n  ).join('; ');\n  const http = j.error && (j.error.message || j.error.description || String(j.error));\n  const office = (() => { try {\n    const e = $('Office nach PDF').first().json.error;\n    if (!e) return '';\n    const m = (typeof e === 'object') ? String(e.message || e.description || JSON.stringify(e)) : String(e);\n    const d = (typeof e === 'object' && typeof e.description === 'string' && m.indexOf(e.description) === -1) ? ' - ' + e.description : '';\n    return (m + d).slice(0, 300);\n  } catch (x) { return ''; } })();\n  const fehler = !kaputt ? '' : office ? ('Office-Dienst HTTP-Fehler: ' + office)\n    : ('Docling ' + (j.status || (http ? 'HTTP-Fehler' : 'ohne Status')) + ': ' + (gruende || http || 'kein Text geliefert'));\n  const vorher = (() => { try { return $('Docling-Antwort auspacken').first().json.fehler || ''; } catch (e) { return ''; } })();\n  const fehlerGesamt = kaputt ? (vorher + ' | Zweitversuch pypdfium2: ' + fehler) : '';\n  return { json: { data: md.trim() ? md : '', docling_filename: (() => { try { return $('Start').first().binary.data.fileName || doc.filename || null; } catch (e) { return doc.filename || null; } })(),\n                   seiten: (md.match(/\\[\\[SEITE\\]\\]/g) || []).length + 1,\n                   fehler: fehlerGesamt, versuch: 2, ohne_bilder: true },\n           binary: undefined };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        704,
+        -160
+      ],
+      "id": "89385085-8e12-485b-8f4f-43bd8d830ad2",
+      "name": "Docling-Antwort auspacken 2",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "7c1f0b7e-2a55-4a1e-9c6a-vereinheitlich",
+      "name": "Nicht-PDF vereinheitlichen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        672
+      ],
+      "parameters": {
+        "jsCode": "// Jede Nicht-PDF-Datei wird zu GENAU EINEM Element wie aus Docling:\n//   { data, docling_filename, seiten, fehler, ohne_bilder }\n// Excel/CSV liefern je Zeile ein Element (n8n 'Extract from File') - die\n// werden hier zu einer Markdown-Tabelle MIT Kopfzeile zusammengesetzt\n// (so erkennt der Proxy Pruefungskataloge: Frage | Antwort richtig | ...),\n// darunter je Zeile ein Klartext-Satz fuer die Wortsuche. HTML/Text/Tika\n// liefern ein Element mit Text.\nconst items = $input.all();\nconst start = $('Start').first();\nconst name = (start.binary && start.binary.data && start.binary.data.fileName) || (start.json && start.json.fileName) || 'dokument';\nlet _tikaFehler = '';\ntry {\n  const _t = $('Tika-Text (Word, PowerPoint, sonstige)').all();\n  const _j = (_t.length === 1 && _t[0] && _t[0].json) || {};\n  if (_j.error && typeof _j.data !== 'string') {\n    const _e = _j.error;\n    _tikaFehler = 'Tika HTTP-Fehler: ' + String((_e && typeof _e === 'object')\n      ? (_e.message || _e.description || JSON.stringify(_e)) : _e).slice(0, 500);\n  }\n} catch (e) { _tikaFehler = ''; }\nif (_tikaFehler) {\n  return [{ json: { data: '', docling_filename: name, seiten: 1, fehler: _tikaFehler,\n                    ohne_bilder: false, versuch: 1 } }];\n}\nconst clean = v => String(v == null ? '' : v).replace(/\\s+/g, ' ').trim();\nlet text = '';\nif (items.length === 1 && typeof items[0].json.data === 'string') {\n  text = items[0].json.data;\n} else if (items.length === 1 && typeof items[0].json.text === 'string') {\n  text = items[0].json.text;\n} else {\n  const rows = items.map(i => i.json).filter(r => r && typeof r === 'object' && !Array.isArray(r));\n  const keys = [];\n  rows.forEach(r => Object.keys(r).forEach(k => { if (!keys.includes(k)) keys.push(k); }));\n  const belegt = keys.filter(k => rows.some(r => clean(r[k])));\n  if (belegt.length) {\n    text = '| ' + belegt.map(clean).join(' | ') + ' |\\n| ' + belegt.map(() => '---').join(' | ') + ' |\\n'\n      + rows.map(r => '| ' + belegt.map(k => clean(r[k])).join(' | ') + ' |').join('\\n');\n    text += '\\n\\n' + rows.map((r, i) => 'Zeile ' + (i + 1) + ': ' + belegt.map(k => clean(r[k]) ? (clean(k) + ': ' + clean(r[k])) : '').filter(Boolean).join(' · ')).join('\\n');\n  }\n}\nreturn [{ json: {\n  data: text,\n  docling_filename: name,\n  seiten: 1,\n  fehler: text.trim() ? '' : 'Aus der Datei liess sich kein Text gewinnen',\n  ohne_bilder: false,\n  versuch: 1\n} }];\n"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "5d2e9f31-8c44-4f0b-b6d1-tika-rueckfall",
+      "name": "Tika-Text (Word, PowerPoint, sonstige)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        960
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "http://tika:9998/tika",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "text/plain"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 300000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "notesInFlow": false
+    },
+    {
+      "id": "0f1c3a52-9b7e-4d2a-8c11-office-frage00",
+      "name": "Office?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1104,
+        -176
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a1",
+              "leftValue": "={{ $json.fileExtension }}",
+              "rightValue": "word",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "a2",
+              "leftValue": "={{ $json.fileExtension }}",
+              "rightValue": "praesentation",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3e7d9b10-5a2c-4f6e-9d8b-office-pdf0001",
+      "name": "Office nach PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -880,
+        -352
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://office-dienst:5060/pdf",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Dateiname",
+              "value": "={{ encodeURIComponent($binary.data.fileName || 'dokument') }}"
+            },
+            {
+              "name": "X-Ziel",
+              "value": "={{ String($binary.data.directory || '').split('/').filter(Boolean).lastIndexOf('input') < 1 ? '' : encodeURIComponent('/files/dokumente/' + String($binary.data.directory || '').split('/').filter(Boolean)[String($binary.data.directory || '').split('/').filter(Boolean).lastIndexOf('input') - 1] + '/archiv/' + String($binary.data.directory || '').split('/').filter(Boolean).slice(String($binary.data.directory || '').split('/').filter(Boolean).lastIndexOf('input') + 1).concat([String($binary.data.fileName || 'dokument').replace(/\\.[^.]+$/, '') + '.pdf']).join('/')) }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 900000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rf1",
+              "name": "__rueckfall",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "rf2",
+              "name": "grund",
+              "value": "kein Zweig der Unterkette hat ein Element geliefert",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -904,
+        436
+      ],
+      "id": "rueckfall00000000000000000000000000",
+      "name": "Rueckfall",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ablaufplan 2 ist eine Funktion: EIN Element hinein, EIN Element hinaus.\n// Dieser Baustein ist die Zusicherung dafuer.\n//\n// Der Zweig \"Rueckfall\" haengt direkt am Ausloeser und liefert IMMER\n//   ein Element an den Merge. Deshalb hat dieser Baustein auch dann etwas\n//   zu lesen, wenn kein Fachzweig etwas geliefert hat - ohne sich darauf\n//   zu verlassen, dass n8n einen Baustein mit leerem Eingang ueberhaupt\n//   ausfuehrt.\n\n// --- WAEHLEN ---\nconst _waehlen = (elemente, name) => {\n  const liste = elemente || [];\n  const echt = liste.filter(e => e && e.json && e.json.__rueckfall !== true);\n  if (echt.length) return [echt[0]];\n  const grund = (liste[0] && liste[0].json && liste[0].json.grund)\n    || 'kein Zweig der Unterkette hat ein Element geliefert';\n  // Leerer Text UND ein Grund: Damit behandelt der Elternteil die Datei\n  // wie jede andere gescheiterte Extraktion und legt sie ehrlich nach\n  // aussortiert - statt sie liegen zu lassen und den naechsten Durchgang\n  // erneut zu vergiften. Der Dateiname muss mit, sonst findet die\n  // Paarung ueber docling_filename im Elternteil ihn nicht wieder.\n  return [{ json: {\n    ok: false,\n    grund: grund,\n    data: '',\n    docling_filename: name || null,\n    seiten: 1,\n    fehler: 'Unterkette ohne Ergebnis: ' + grund,\n    ohne_bilder: true,\n    versuch: 1\n  } }];\n};\n// --- ENDE WAEHLEN ---\n\n// --- TEXTSCHRANKE ---\nconst _textschranke = (elemente, grenzeMb) => (elemente || []).map((e) => {\n  const j = (e && e.json) || {};\n  const t = (typeof j.data === 'string') ? j.data : '';\n  const byte = (typeof Buffer !== 'undefined') ? Buffer.byteLength(t, 'utf8') : t.length;\n  if (byte <= grenzeMb * 1024 * 1024) return e;\n  return { json: {\n    ok: false,\n    data: '',\n    docling_filename: j.docling_filename || null,\n    seiten: j.seiten || 1,\n    fehler: '',\n    zu_gross: true,\n    text_byte: byte,\n    grenze_mb: grenzeMb,\n    ohne_bilder: true,\n    versuch: j.versuch || 1\n  } };\n});\n// --- ENDE TEXTSCHRANKE ---\n\nlet _name = '';\ntry { _name = $('Start').first().binary.data.fileName || ''; } catch (e) { _name = ''; }\nif (!_name) {\n  try { _name = $('Start').first().json.fileName || ''; } catch (e) { _name = ''; }\n}\n// Keine Zahl ueber 0 (leer, Buchstaben, 0) -> Vorgabe 20.\nlet _grenzeMb = 20;\ntry {\n  const _n = Number($env.KI4KI_MAX_TEXT_MB);\n  if (isFinite(_n) && _n > 0) _grenzeMb = _n;\n} catch (e) { _grenzeMb = 20; }\nlet _art = '';\ntry { _art = String($('Start').first().json.fileExtension || ''); } catch (e) { _art = ''; }\nlet _lauf = '';\ntry { _lauf = String($('Start').first().json.lauf || ''); } catch (e) { _lauf = ''; }\nconst _seitenquelle = _art === 'belegquelle';\nlet _merge = null;\ntry { _merge = $('Merge').all(); } catch (e) { _merge = null; }\nif (!Array.isArray(_merge)) _merge = $input.all();\nconst _gewaehlt = _waehlen(_merge, _name);\nconst _platzhalter = (elemente) => elemente.map((e) => {\n  const j = (e && e.json) || {};\n  const n = (typeof j.data === 'string') ? j.data.length : 0;\n  const neu = { json: Object.assign({}, j, { data: '', seitenquelle_ohne_text: true,\n                                             seitenquelle_zeichen: n }) };\n  if (e && e.binary) neu.binary = e.binary;\n  return neu;\n});\nconst _aus = _seitenquelle ? _platzhalter(_gewaehlt) : _textschranke(_gewaehlt, _grenzeMb);\n\n// --- TEXTBUDGET ---\n//   - Lag vorher schon Text vor und passt dieser nicht mehr dazu, geht ein\n//     KLEINES Element zurueck (zurueckgestellt, ohne Text). Die Datei bleibt\n//     in input/ fuer den naechsten Durchgang - nicht geparkt, kein\n//     Fehlversuch. Weil die Summe weiterwaechst, gilt das fuer alle danach.\n//   - Die ERSTE Datei eines Durchgangs geht immer (vorher 0).\nlet _vorher = 0;\ntry {\n  const _m = /VORHER (\\d+)/.exec(String((($input.first() || {}).json || {}).stdout || ''));\n  _vorher = _m ? Number(_m[1]) : 0;\n} catch (e) { _vorher = 0; }\nlet _budgetMb = 30;\ntry {\n  const _n = Number($env.KI4KI_MAX_PAKET_TEXT_MB);\n  if (isFinite(_n) && _n > 0) _budgetMb = _n;\n} catch (e) { _budgetMb = 30; }\n// --- ENDE TEXTBUDGET ---\n\nreturn _aus.map((e) => {\n  const j = (e && e.json) || {};\n  const t = (typeof j.data === 'string') ? j.data : '';\n  const zaehlt = (_seitenquelle || j.zu_gross === true) ? 0 : t.length;\n  if (_vorher > 0 && zaehlt > 0 && _vorher + zaehlt > _budgetMb * 1024 * 1024) {\n    return { json: {\n      ok: false,\n      data: '',\n      docling_filename: j.docling_filename || null,\n      seiten: j.seiten || 1,\n      fehler: '',\n      zurueckgestellt: true,\n      text_zeichen: zaehlt,\n      grenze_paket_mb: _budgetMb,\n      ohne_bilder: true,\n      versuch: j.versuch || 1,\n      lauf: _lauf\n    } };\n  }\n  const byte = j.zu_gross === true ? (Number(j.text_byte) || 0)\n    : ((typeof Buffer !== 'undefined') ? Buffer.byteLength(t, 'utf8') : t.length);\n  const neu = { json: Object.assign({}, j, { text_byte: byte, lauf: _lauf,\n                                             ki4ki_seitenquelle: _seitenquelle }) };\n  if (e && e.binary) neu.binary = e.binary;\n  return neu;\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        698,
+        336
+      ],
+      "id": "returnknoten0000000000000000000000",
+      "name": "Return",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "notes": "Die Rueckgabe der Unterkette: immer genau ein Element - der Text oder eine kleine Marke (zu gross, zurueckgestellt)."
+    },
+    {
+      "parameters": {
+        "command": "=F=\"/files/json/.textsumme-{{ String($('Start').first().json.lauf || 'ohne').replace(/[^A-Za-z0-9]/g, '') }}\"\nB=\"{{ (() => { if (String($('Start').first().json.fileExtension || '') === 'belegquelle') return 0; const n = String($json.data || '').length; const g = Number($env.KI4KI_MAX_TEXT_MB) > 0 ? Number($env.KI4KI_MAX_TEXT_MB) : 20; return n > g * 1048576 ? 0 : n; })() }}\"\nA=$(cat \"$F\" 2>/dev/null)\ncase \"$A\" in\n  ''|*[!0-9]*) A=0 ;;\nesac\necho \"$((A + B))\" > \"$F\"\necho \"VORHER $A\"\n"
+      },
+      "id": "textsumme0001",
+      "name": "Textsumme fuehren",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        478,
+        336
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "notes": "Summe der Texte je Durchgang auf der Platte - fuer das Textbudget in \"Return\", bevor der Elternteil sammelt.",
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Extract from File1": {
+      "main": [
+        [
+          {
+            "node": "Nicht-PDF vereinheitlichen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File2": {
+      "main": [
+        [
+          {
+            "node": "Nicht-PDF vereinheitlichen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File3": {
+      "main": [
+        [
+          {
+            "node": "Nicht-PDF vereinheitlichen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Nicht-PDF vereinheitlichen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Docling PDF-Extraktion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If2": {
+      "main": [
+        [
+          {
+            "node": "Extract from File1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If3": {
+      "main": [
+        [
+          {
+            "node": "Extract from File2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If4": {
+      "main": [
+        [
+          {
+            "node": "Extract from File3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tika-Text (Word, PowerPoint, sonstige)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Office?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Rueckfall",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Docling PDF-Extraktion": {
+      "main": [
+        [
+          {
+            "node": "Docling-Antwort auspacken",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Docling-Antwort auspacken": {
+      "main": [
+        [
+          {
+            "node": "Text leer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text leer?": {
+      "main": [
+        [
+          {
+            "node": "Docling Zweitversuch (pypdfium2)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Docling Zweitversuch (pypdfium2)": {
+      "main": [
+        [
+          {
+            "node": "Docling-Antwort auspacken 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Docling-Antwort auspacken 2": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tika-Text (Word, PowerPoint, sonstige)": {
+      "main": [
+        [
+          {
+            "node": "Nicht-PDF vereinheitlichen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nicht-PDF vereinheitlichen": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Office?": {
+      "main": [
+        [
+          {
+            "node": "Office nach PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Office nach PDF": {
+      "main": [
+        [
+          {
+            "node": "Docling PDF-Extraktion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rueckfall": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Textsumme fuehren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Textsumme fuehren": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "f4ce5430-b813-47df-ac66-ec0e411413e6",
+  "activeVersionId": "f4ce5430-b813-47df-ac66-ec0e411413e6",
+  "versionCounter": 6,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-07-25T00:08:59.490Z",
+      "createdAt": "2026-07-25T00:08:59.490Z",
+      "role": "workflow:owner",
+      "workflowId": "uK5WCYhjVqPawcvP",
+      "projectId": "Mx6cw2X2Mt23rpxA",
+      "project": {
+        "updatedAt": "2026-07-22T11:58:22.047Z",
+        "createdAt": "2026-07-22T10:50:27.209Z",
+        "id": "Mx6cw2X2Mt23rpxA",
+        "name": "KI4KI",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "006f2887-683a-45cc-9cee-9fa8ca56d08b"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

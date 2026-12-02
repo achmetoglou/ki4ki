@@ -1,0 +1,30 @@
+# Geheimnisse gehören NIE ins Repo (nur die .beispiel-Vorlage)
+.secrets.env
+.secrets.n8n.env
+.secrets.env.sicherung-*
+.env
+
+# Daten des Partners — kommen zur Laufzeit, nicht in den Quelltext
+dokumente/
+backup/
+*.pdf
+*.sqlite
+*.sqlite-*
+bestandsindex.json
+
+# Regenerierbares / Zwischenstände
+__pycache__/
+*.pyc
+*.log
+*.vor-*
+*.bak-*
+.DS_Store
+
+# Auto-erzeugte Zugangsdaten (nie ausliefern)
+zugangsdaten.txt
+pruef-proxy/.zugang-schluessel
+pruef-proxy/.faden-gedaechtnis.json
+pruef-proxy/.thread-*.json
+pruef-proxy/.thread-*.json.tmp
+
+ragvergleich/
